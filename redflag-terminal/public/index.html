@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RedFlag Terminal — Forensic Screen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/styles/grid.css">
+<link rel="stylesheet" href="src/styles/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div>
+    <header class="topbar" id="topbar"></header>
+    <main class="content" id="main"></main>
+  </div>
+</div>
+<div class="legal">© 2026 RedFlag Terminal. Information is drawn only from public SEC filings and is provided for general information. It is a screen based on calculated ratios and default thresholds, not an accusation, opinion on any company's conduct, or investment advice. Figures can be wrong because of data extraction — check the filing. <a href="#" id="reportBtn" onclick="return false">Report an error</a></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+<script src="src/services/api.js"></script>
+<script src="src/utils/format.js"></script>
+<script src="src/utils/summary.js"></script>
+<script src="src/utils/pdfExport.js"></script>
+<script src="src/components/Shell.js"></script>
+<script src="src/components/LiveChart.js"></script>
+<script src="src/components/Overview.js"></script>
+<script src="src/components/Flags.js"></script>
+<script src="src/components/Data.js"></script>
+<script src="src/components/Pages.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
