@@ -206,9 +206,11 @@ def debug_route(request: Request):
     return {"path": request.url.path, "query": str(request.url.query), "frontend": str(FRONTEND) if FRONTEND else None}
 
 
-# Dashboard files live in /public (Vercel serves that folder from its CDN; locally FastAPI serves it).
-ROOT = Path(__file__).resolve().parent.parent.parent
-FRONTEND = next((p for p in (ROOT / "public", ROOT / "frontend") if (p / "index.html").exists()), None)
+# Dashboard files live in /public. backend/public is an identical copy so the site also works when the
+# Vercel project's Root Directory is set to `backend` (kept in sync by backend/scripts/sync_frontend.py).
+BACKEND = Path(__file__).resolve().parent.parent
+ROOT = BACKEND.parent
+FRONTEND = next((p for p in (ROOT / "public", BACKEND / "public", ROOT / "frontend") if (p / "index.html").exists()), None)
 if FRONTEND:
     app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
 else:

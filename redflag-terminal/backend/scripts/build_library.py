@@ -89,7 +89,8 @@ def main():
 
     out = {"source": SRC.name, "industries": industries, "categories": categories, "subIndustries": subs,
            "taggingRule": tagging_rule, "settings": settings, "textRules": text_rules, "publicWording": wording, "flags": flags}
-    for dest in (ROOT / "backend" / "app" / "data" / "library.json", ROOT / "public" / "data" / "library.json"):
+    for dest in (ROOT / "backend" / "app" / "data" / "library.json", ROOT / "public" / "data" / "library.json",
+                 ROOT / "backend" / "public" / "data" / "library.json"):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
     print(f"{len(flags)} flags, {len(subs)} sub-industries, {len(industries)} industries, settings={settings}")

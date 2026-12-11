@@ -5,6 +5,11 @@ selects the flags with the Industry Map rules, grades Year 1–3 against the Fla
 
 **Live:** deployed on Vercel from this repo (`public/` = dashboard, `api/index.py` = Python API).
 
+**Vercel setup:** Root Directory `./` (recommended; uses `vercel.json` + `api/index.py`) **or** `backend`
+(Vercel's FastAPI preset runs `backend/app/main.py` and serves `backend/public/`). Both work.
+`backend/public/` is a copy of `public/` — after editing the dashboard run `python backend/scripts/sync_frontend.py`
+(`backend/tests/test_frontend_copy.py` fails if they drift).
+
 ## Run locally
 ```bash
 pip install -r requirements.txt
