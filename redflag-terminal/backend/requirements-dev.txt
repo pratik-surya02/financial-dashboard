@@ -1,0 +1,1 @@
+openpyxl>=3.1  # only for backend/scripts/build_library.py (rebuilding library.json from the Excel)
