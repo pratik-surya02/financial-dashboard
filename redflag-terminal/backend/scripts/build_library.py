@@ -1,0 +1,99 @@
+"""Convert RedFlag_Industry_Map.xlsx into the JSON the engine and dashboard read.
+
+Usage:  python backend/scripts/build_library.py [path/to/RedFlag_Industry_Map.xlsx]
+Writes: backend/app/data/library.json  and  public/data/library.json
+Re-run this whenever the Excel changes; no code edits are needed for threshold or Yes/No changes."""
+import json
+import re
+import sys
+from pathlib import Path
+
+import openpyxl
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "backend" / "data" / "RedFlag_Industry_Map.xlsx"
+
+
+def clean(v):
+    if isinstance(v, str):
+        v = v.replace(" ", " ").strip()
+        return v or None
+    return v
+
+
+def main():
+    wb = openpyxl.load_workbook(SRC, data_only=False)
+
+    # ---- Flag Library (merged cells are filled down) ----
+    ws = wb["Flag Library"]
+    keys = ["industry", "subRaw", "cat", "catName", "applies", "fill", "note", "id", "name", "formula", "inputs", "g", "y", "r", "why", "greenMeans"]
+    flags, carry = [], {}
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        d = {k: clean(v) for k, v in zip(keys, row)}
+        for k in ("industry", "subRaw", "cat", "catName", "applies", "fill"):
+            if d[k] is None:
+                d[k] = carry.get(k)
+            else:
+                carry[k] = d[k]
+        if d["cat"] != carry.get("_cat"):
+            carry["_cat"], carry["note"] = d["cat"], d["note"]
+        elif d["note"] is None:
+            d["note"] = carry.get("note")
+        if not d["id"]:
+            continue
+        m = re.match(r"(S\d+\.\d+)\s+(.*)", d.pop("subRaw"))
+        d["sub"], d["subName"] = m.group(1), m.group(2).strip()
+        d["cat"] = int(d["cat"])
+        d["gate"] = "[GATE]" in (d["name"] or "")
+        d["text"] = "[TEXT]" in ((d["name"] or "") + (d["formula"] or "") + (d["inputs"] or ""))
+        flags.append(d)
+
+    # ---- Categories per main industry ----
+    ws = wb["Categories"]
+    rows = list(ws.iter_rows(values_only=True))
+    industries = [clean(c) for c in rows[0][1:] if clean(c)]
+    categories = {ind: {} for ind in industries}
+    for r in rows[1:]:
+        if isinstance(r[0], (int, float)):
+            for i, ind in enumerate(industries):
+                categories[ind][int(r[0])] = clean(r[i + 1])
+
+    # ---- Sub-industries ----
+    ws = wb["Sub_Industries"]
+    subs = []
+    for r in ws.iter_rows(min_row=2, values_only=True):
+        if r[0] and re.match(r"S\d+\.\d+$", str(r[0]).strip()):
+            subs.append({"id": str(r[0]).strip(), "industry": clean(r[1]), "name": clean(r[2]),
+                         "counts": clean(r[6]), "typical": clean(r[7]), "notHere": clean(r[8])})
+    tagging_rule = next((clean(r[0]) for r in ws.iter_rows(values_only=True) if r[0] and str(r[0]).startswith("Tagging rules")), None)
+
+    # ---- Score settings (yellow cells) ----
+    ws = wb["How the AI Uses This"]
+    settings, in_block = {}, False
+    names = {1: "pointsGreen", 2: "pointsYellow", 3: "pointsRed", 4: "criticalCap", 5: "lowConfidence", 6: "bandStrong", 7: "bandWatch", 8: "bandWeak"}
+    for r in ws.iter_rows(values_only=True):
+        if r[0] == "Settings the code reads":
+            in_block = True
+            continue
+        if in_block and isinstance(r[0], int) and r[0] in names:
+            settings[names[r[0]]] = r[3]
+        elif in_block and r[0] == "The rules, in the order the code runs them":
+            break
+
+    # ---- Text flag rules + public wording ----
+    ws = wb["Text Flag Rules"]
+    text_rules = [dict(zip(["flag", "where", "extract", "colour", "grey"], [clean(c) for c in r[:5]]))
+                  for r in ws.iter_rows(min_row=4, values_only=True) if r[0] and r[1]]
+    ws = wb["Public Wording"]
+    wording = [dict(zip(["area", "rule", "example"], [clean(c) for c in r[:3]])) for r in ws.iter_rows(min_row=4, values_only=True) if r[0] and r[1]]
+
+    out = {"source": SRC.name, "industries": industries, "categories": categories, "subIndustries": subs,
+           "taggingRule": tagging_rule, "settings": settings, "textRules": text_rules, "publicWording": wording, "flags": flags}
+    for dest in (ROOT / "backend" / "app" / "data" / "library.json", ROOT / "public" / "data" / "library.json"):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    print(f"{len(flags)} flags, {len(subs)} sub-industries, {len(industries)} industries, settings={settings}")
+
+
+if __name__ == "__main__":
+    main()
