@@ -181,6 +181,7 @@ def extras(facts):
     """Level 3 assets and major-customer concentration from the 10-K instance, keyed by period end.
     Returns {"level3": {end: USD}, "majorCustPct": {end: fraction}, "fvEnds": [...], "ready": True}."""
     level3, fv_ends, conc, cust_rev, totals = {}, set(), {}, {}, {}
+    product = {}  # end → {member: revenue} on the product / service axis (largest product line share)
     for name, val, s_, e_, dims in facts:
         axes = dict(dims)
         if name in FV_CONCEPTS and not s_:
@@ -203,6 +204,9 @@ def extras(facts):
             conc[e_] = max(conc.get(e_, 0.0), val if val <= 1 else val / 100)
         elif name in REV_CONCEPTS and any(a.endswith("MajorCustomersAxis") for a, _ in dims) and len(dims) == 1:
             cust_rev[e_] = max(cust_rev.get(e_, 0.0), val)
+        elif name in REV_CONCEPTS and len(dims) == 1 and dims[0][0].endswith("ProductOrServiceAxis"):
+            m_ = dims[0][1]
+            product.setdefault(e_, {})[m_] = max(product.get(e_, {}).get(m_, 0.0), val)
     for e_, v in cust_rev.items():
         if totals.get(e_):
             conc[e_] = max(conc.get(e_, 0.0), v / totals[e_])
@@ -211,4 +215,8 @@ def extras(facts):
     rev_ends = sorted(totals)
     for e_ in rev_ends:
         conc.setdefault(e_, 0.0)  # ASC 280 requires disclosure of any customer ≥ 10% of revenue: none disclosed → none
-    return {"level3": level3, "majorCustPct": conc, "ready": True}
+    largest = {}
+    for e_, members in product.items():
+        if totals.get(e_) and len(members) >= 2:
+            largest[e_] = max(members.values()) / totals[e_]
+    return {"level3": level3, "majorCustPct": conc, "largestLinePct": largest, "ready": True}

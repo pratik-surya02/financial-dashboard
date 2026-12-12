@@ -38,7 +38,7 @@ class AnalyzeRequest(BaseModel):
     forceSub: str | None = None
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
-LOCK_VERSION = "v3"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+LOCK_VERSION = "v4"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
 
 
 class SignupRequest(BaseModel):
@@ -263,7 +263,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         raise HTTPException(422, f"Not enough filings in SEC XBRL for {ticker} (rule B14).")
     years = R.years[-3:]
     ex = mapping.get("extras") or {}
-    for k in ("level3", "majorCustPct"):
+    for k in ("level3", "majorCustPct", "largestLinePct"):
         if ex.get(k):
             R.extra[k] = ex[k]
     # largest product line ÷ revenue, from the same 10-K revenue table (each fiscal-year column)
@@ -274,7 +274,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
             vals = [(l.get("hist") or {}).get(e) for l in lines]
             if all(v is not None for v in vals) and sum(vals):
                 llp[e] = max(vals) / sum(vals)
-        if llp:
+        if llp and not R.extra.get("largestLinePct"):
             R.extra["largestLinePct"] = llp
     R.run_checks(years)
 
@@ -380,6 +380,17 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         c9_status = f"read {len(got)} of {sum(len(v) for v in needs.values())} untagged inputs from filing text" if textai.provider()[0] else "off"
     for f in text_flags:
         results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
+    # Rule C8 after the text has been read: an input still missing that has never appeared in five years of filings
+    # (XBRL or text) means the item does not exist for this company → Not applicable, not Grey.
+    reader_on = bool(textai.provider()[0])
+    for fid, res_ in results.items():
+        for y in years:
+            r_ = res_["years"][y]
+            k = r_.get("inputKey")
+            if (reader_on and r_["status"] == "GREY" and r_.get("reason") == "notfound" and k in engine.INPUTS and k not in CORE
+                    and not R.appeared_recently(k) and not any((k, yy) in R.text_values for yy in years)):
+                res_["years"][y] = {"status": "NA", "reason": "na", "input": r_.get("input"), "inputKey": k,
+                                    "detail": f"Not applicable: {r_.get('input')} has not appeared in the last five years of filings, in the data or in the text read (rule C8)."}
     scores = engine.score(sel, results, years, year_shares)
 
     # ---- Financial table (every value carries its tag or 'Derived') ----

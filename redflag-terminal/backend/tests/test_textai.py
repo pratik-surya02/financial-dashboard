@@ -105,6 +105,9 @@ def test_gemini():
         def __enter__(self): return self
         def __exit__(self, *a): pass
     textai.urllib.request.urlopen = lambda req, timeout=0: Ctx(fake_urlopen(req, timeout).getvalue())
+    import shutil
+    shutil.rmtree(textai.CACHE, ignore_errors=True)
+    textai.CACHE.mkdir(parents=True, exist_ok=True)
     F = {f["id"]: f for f in engine.FLAGS}
     out, _, status = textai.read("320193", "GEM", SUB, [2026], ["2026-03-31"], [F["S1.1-04-2"]], {"S1.1-04-2": engine.SPEC_OF["S1.1-04-2"]},
                                  engine.LIB["textRules"], {2026: {"Pre-tax income": 6000.0}}, None)

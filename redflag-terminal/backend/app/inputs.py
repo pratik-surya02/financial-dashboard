@@ -118,9 +118,14 @@ inp("arAllow", "Allowance for credit losses (receivables)", "instant", "BS", ["A
 inp("ca", "Total current assets", "instant", "BS", ["AssetsCurrent"])
 inp("cl", "Total current liabilities", "instant", "BS", ["LiabilitiesCurrent"])
 inp("ap", "Accounts payable", "instant", "BS", ["AccountsPayableCurrent", "AccountsPayableTradeCurrent"])
-inp("accrued", "Accrued liabilities, current", "instant", "BS", ["AccruedLiabilitiesCurrent"])
+inp("accrued", "Accrued liabilities, current", "instant", "BS", ["AccruedLiabilitiesCurrent", "OtherAccruedLiabilitiesCurrent"],
+    fallback=lambda r, y: r.combo(y, ["apAccrued"], allow_na=False), fallback_text="Combined line: accounts payable and accrued liabilities (rule C4)")
+inp("apAccrued", "Accounts payable and accrued liabilities (combined line)", "instant", "BS", ["AccountsPayableAndAccruedLiabilitiesCurrent"])
+inp("accDep", "Accumulated depreciation", "instant", "BS", ["AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment",
+                                                              "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAccumulatedDepreciationAndAmortization"])
 inp("ppe", "PP&E, net", "instant", "BS", ["PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"])
-inp("ppeg", "PP&E, gross", "instant", "BS", ["PropertyPlantAndEquipmentGross", "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization"])
+inp("ppeg", "PP&E, gross", "instant", "BS", ["PropertyPlantAndEquipmentGross", "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization"],
+    fallback=lambda r, y: r.combo(y, ["ppe", "accDep"], allow_na=False), fallback_text="PP&E, net + accumulated depreciation (Tag Map)")
 inp("cip", "Construction in progress", "instant", "BS", ["ConstructionInProgressGross"])
 inp("goodwill", "Goodwill", "instant", "BS", ["Goodwill"])
 inp("intangGrossFin", "Finite-lived intangibles, gross", "instant", "BS", ["FiniteLivedIntangibleAssetsGross"])
@@ -385,7 +390,7 @@ EVENT = {"restr", "impair", "gwImpair", "acq", "invGains", "vaChg", "contingentC
          "buyb", "div", "divCommon", "ncDist", "stockNew", "stockAcq", "sharesIssued", "acqRev", "discOps", "lossAcc", "relParty",
          "guarantees", "capInt", "eqMethodDist", "fx", "warrantyPre", "capsw", "dcl"}
 # Rule B11 examples (debt maturities, purchase obligations, tax reconciliation, lease schedule, reserves, pension, contingencies …).
-ANNUAL10K = {"debt12", "debt24", "po12", "taxCredits", "vaChg", "stdMeasure", "pensionFunded", "pensionReturn", "guarantees",
+ANNUAL10K = {"accDep", "debt12", "debt24", "po12", "taxCredits", "vaChg", "stdMeasure", "pensionFunded", "pensionReturn", "guarantees",
              "lossPossible", "undrawn", "invReserve", "lifoReserve", "aro", "aroRev", "vie", "envReserve", "selfIns", "acqRev",
              "relParty", "warranty", "warrantyIssued", "warrantyPre", "afs10", "htm10", "decomTrust", "capInt", "trademarks",
              "licences", "contractCost", "contractCostAmort", "contractCostAdd", "intangGrossFin", "ppeg", "cip", "accruedCapex",
@@ -700,9 +705,26 @@ class Resolver:
                     return True
         return False
 
+    def continuing_basis(self, name):
+        """Rule C5: continuing operations for every period, or the total for every period — never mixed. If the company
+        does not report a continuing-operations figure for every period needed, the total is used for all periods."""
+        if not (self.disc_ops and name in CONTINUING):
+            return False
+        ck = ("cont", name)
+        if ck not in self._cache:
+            tags, fb, _ = CONTINUING[name]
+            ok = True
+            for end in self.period_ends:
+                if not any(self._flow_at(t, INPUTS[name].unit, end) for t in tags):
+                    ok = fb is not None  # a continuing figure can still be built from its fallback (net income − discontinued ops)
+                    if not ok:
+                        break
+            self._cache[ck] = ok
+        return self._cache[ck]
+
     def tags_for(self, name):
         spec = INPUTS[name]
-        if self.disc_ops and name in CONTINUING:
+        if self.continuing_basis(name):
             return CONTINUING[name][0]
         return spec.tags
 
@@ -758,7 +780,8 @@ class Resolver:
                 else:
                     r = self._balance_at(tag, unit, end)
                 if r:
-                    res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], r[1])
+                    how = r[1] + (" — Includes discontinued operations (rule C5)" if self.disc_ops and name in CONTINUING and not self.continuing_basis(name) else "")
+                    res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], how)
                     self.used_tags.add(tag)
                     break
             if res is None and name in self.extra:
@@ -767,7 +790,7 @@ class Resolver:
                 res = self.annual_value(name, year)
             if res is None:  # rule C3 — fallback formula: parts first, residual last
                 fb, txt, resid = spec.fallback, spec.fallback_text, spec.residual
-                if self.disc_ops and name in CONTINUING and CONTINUING[name][1]:
+                if self.continuing_basis(name) and CONTINUING[name][1]:
                     fb, txt, resid = CONTINUING[name][1], CONTINUING[name][2], False
                 for f, t, rr in ((fb, txt, resid), (spec.fallback2, spec.fallback2_text, True)):
                     if f is None:
@@ -837,7 +860,8 @@ class Resolver:
             return None
         total, parts = 0.0, []
         liab = re.compile(r"Payable|Liabilit|Accrued|Deferred(Revenue|Income)|ContractWithCustomerLiability|Deposits|Taxes(Payable)?$|Reserve", re.I)
-        skip = re.compile(r"OperatingCapital|OperatingAssets$|OperatingLiabilities$|OperatingAssetsAndLiabilities|Restricted", re.I)
+        skip = re.compile(r"^IncreaseDecreaseInOperatingCapital$|^IncreaseDecreaseInOperatingAssets$|^IncreaseDecreaseInOperatingLiabilities$|"
+                          r"OperatingAssetsAndLiabilities$|Restricted", re.I)
         for c in self.facts.get("facts", {}).get("us-gaap", {}):
             if not c.startswith("IncreaseDecreaseIn") or skip.search(c):
                 continue
@@ -845,7 +869,7 @@ class Resolver:
             if r:
                 total += (-r[0] if liab.search(c) else r[0])
                 parts.append(c)
-        if len(parts) < 2:
+        if not parts:
             return None
         return total / 1e6, parts
 
@@ -970,7 +994,7 @@ class Resolver:
             return "text"
         if not spec.tags:  # read from the 10-K XBRL instance
             return "notfound"
-        if name in CORE or self.appeared_recently(name):
+        if name in CORE or self.appeared_recently(name) or name in READ_BEFORE_ZERO or name in ANNUAL10K:
             if year is not None and any(self.get(name, y) is not None for y in self.years if y != year):
                 self.alerts[(name, year)] = (f"Tag-chain alert: {spec.label} has a value in another year but none for the period "
                                              f"ending {self.end_of.get(year, '?')} — check for a changed or company-specific tag.")

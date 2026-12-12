@@ -205,27 +205,63 @@ def _call_claude(prompt, key, max_tokens=4000, system=None):
     return json.loads(m.group(0)) if m else {"flags": []}
 
 
-def _call_gemini(prompt, key, model, max_tokens=4000, system=None):
-    """Gemini generateContent with JSON output. Free-tier keys allow a few requests a minute: on HTTP 429 wait and retry."""
+class AIError(Exception):
+    pass
+
+
+def _gemini_once(prompt, key, model, max_tokens, system):
     body = json.dumps({"system_instruction": {"parts": [{"text": system or SYSTEM}]},
                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}).encode()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    for attempt in range(3):
-        req = urllib.request.Request(url, data=body, headers={"x-goog-api-key": key, "content-type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=150) as r:
-                out = json.loads(r.read())
-            break
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 503) and attempt < 2:
-                time.sleep(20 * (attempt + 1))
-                continue
-            raise
-    parts = ((out.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-    text = "".join(p.get("text", "") for p in parts)
-    m = re.search(r"\{.*\}", text, re.S)
-    return json.loads(m.group(0)) if m else {"flags": []}
+    req = urllib.request.Request(url, data=body, headers={"x-goog-api-key": key, "content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=150) as r:
+        return json.loads(r.read())
+
+
+def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
+    """Gemini generateContent with JSON output. Free-tier keys allow a few requests a minute: on 429/503 wait the
+    retryDelay Google states (or 20–40 s) and retry; an unknown model name falls back to the Flash-Lite alias."""
+    models = [model] + [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m != model]
+    last = None
+    for m_ in models:
+        for attempt in range(4):
+            try:
+                out = _gemini_once(prompt, key, m_, max_tokens, system)
+                parts = ((out.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts)
+                mt = re.search(r"\{.*\}", text, re.S)
+                if not mt:
+                    fin = (out.get("candidates") or [{}])[0].get("finishReason", "")
+                    raise AIError(f"Gemini returned no JSON (finishReason {fin or 'unknown'})")
+                return json.loads(mt.group(0))
+            except urllib.error.HTTPError as e:
+                try:
+                    err = json.loads(e.read() or b"{}").get("error", {})
+                except Exception:
+                    err = {}
+                msg = (err.get("message") or str(e))[:180]
+                last = AIError(f"Gemini HTTP {e.code}: {msg}")
+                if e.code == 404:
+                    break  # model name not available on this key: try the next alias
+                if e.code in (429, 500, 503) and attempt < 3:
+                    delay = 20 * (attempt + 1)
+                    for d in err.get("details", []) or []:
+                        rd = str(d.get("retryDelay", ""))
+                        if rd.endswith("s"):
+                            try:
+                                delay = min(65.0, float(rd[:-1]) + 1)
+                            except ValueError:
+                                pass
+                    time.sleep(delay)
+                    continue
+                raise last from None
+            except AIError as e:
+                last = e
+                if attempt < 1:
+                    continue
+                raise
+    raise last or AIError("Gemini call failed")
 
 
 def _ask(prov, prompt, key, model, system=None):
@@ -261,6 +297,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
     rate limits. Returns ({flag id: {year: result}}, {year: [8-K events]}, status text[, {(input, year): value}])."""
     needs, labels, where = needs or {}, labels or {}, where or {}
     got_inputs = {}
+    errors = []
     prov, key, model = provider()
     t0 = time.time()
     filings = filings_list(sub)
@@ -323,7 +360,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if in_parts else ""))
                 cpath.write_text(json.dumps(ans))
             except Exception as e:
-                return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({type(e).__name__}). Re-run to try again."} for f in flags}
+                why = str(e) if isinstance(e, AIError) else type(e).__name__
+                errors.append(why)
+                return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({why}). Re-run to try again."} for f in flags}
         by_id = {a.get("id"): a for a in ans.get("flags", []) if isinstance(a, dict)}
         docmap = {d["id"]: d for d in docs}
         scale = max([abs(v) for v in (fin.get(y) or {}).values() if isinstance(v, (int, float))] or [0])
@@ -376,11 +415,11 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         return y, res
 
     out = {}
-    with cf.ThreadPoolExecutor(max_workers=3) as ex:
+    with cf.ThreadPoolExecutor(max_workers=1 if prov == "gemini" else 3) as ex:  # free Gemini keys: one request at a time
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():
                 out.setdefault(fid, {})[y] = r
-    status = f"AI reader on ({model})"
+    status = f"AI reader on ({model})" + (f"; errors: {errors[0]}" if errors else "")
     return (out, events, status, got_inputs) if with_inputs else (out, events, status)
 
 
