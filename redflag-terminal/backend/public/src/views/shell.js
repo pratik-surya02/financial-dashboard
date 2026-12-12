@@ -14,10 +14,10 @@
         <input id="q" placeholder="Search a ticker or company, e.g. MSFT" autocomplete="off" spellcheck="false" value="${e(S.query || '')}">
         <div class="suggest hidden" id="suggest" role="listbox"></div></div>
       <nav aria-label="Main">${nav.map(([k, l]) => `<button data-nav="${k}" ${S.view === k ? 'aria-current="page"' : ''} ${k === 'dashboard' && !S.data ? 'disabled' : ''}>${l}</button>`).join('')}</nav>
-      <div class="who"><button id="whoBtn" aria-haspopup="true" aria-expanded="${!!S.menu}"><span class="avatar">${e(f().initials(u.name))}</span><span class="sm">${e((u.name || '').split(' ')[0])}</span></button>
-        ${S.menu ? `<div class="menu" role="menu"><div class="mh"><b>${e(u.name)}</b><div class="xs mute">${e(u.email)}</div></div>
+      <div class="who"><button id="whoBtn" aria-haspopup="true" aria-expanded="${!!S.menu}">${u.email ? `<span class="avatar">${e(f().initials(u.name))}</span><span class="sm">${e((u.name || '').split(' ')[0])}</span>` : '<span class="sm">Menu</span>'}</button>
+        ${S.menu ? `<div class="menu" role="menu">${u.email ? `<div class="mh"><b>${e(u.name)}</b><div class="xs mute">${e(u.email)}</div></div>` : ''}
           <button data-nav="watchlist" role="menuitem">Watchlist</button><button id="exportBtn" role="menuitem" ${S.data ? '' : 'disabled'}>Download PDF report</button>
-          <button id="clearThr" role="menuitem">Reset all custom thresholds</button><button id="logout" role="menuitem">Log out</button></div>` : ''}</div>
+          <button id="clearThr" role="menuitem">Reset all custom thresholds</button>${u.email ? '<button id="logout" role="menuitem">Log out</button>' : ''}</div>` : ''}</div>
     </div></header>`;
   };
 

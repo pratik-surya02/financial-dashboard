@@ -15,6 +15,7 @@
       case 'x': return (v < 0 ? '−' : '') + num(v, 2) + '×';
       case 'qtrs': return v >= 99 ? 'Not burning cash' : num(v, 1) + ' quarters';
       case 'yrs': return num(v, 1) + ' years';
+      case '$M': return money(v);
       case 'count': return num(v, 0) + (v === 1 ? ' event' : ' events');
       default: return (v < 0 ? '−' : '') + num(v, 2);
     }

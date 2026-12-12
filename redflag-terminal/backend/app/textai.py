@@ -1,0 +1,384 @@
+"""AI filing reader for [TEXT] flags (rule B12, rule D4 and the Text Flag Rules sheet).
+
+For every year window the reader collects the filings the rule names: the 10-K for that window, the latest 10-Q in the
+window, and the 8-Ks filed in the window (including the Exhibit 99.1 earnings release when a non-GAAP flag is selected).
+For each selected text flag it pulls the passages that match the flag, then asks Claude to extract the figure or count
+and quote the exact sentence it used.
+
+Guards against invented answers (applies to every company):
+  * Claude sees only the passages; it must copy the sentence it relied on.
+  * The quote is checked against the filing text. A quote that is not in the filing → the answer is rejected (Grey).
+  * When Claude returns a number, the code grades it against the Flag Library thresholds itself (rule D1).
+  * 'Nothing found' is Green only where the Text Flag Rules sheet says so (e.g. "None disclosed = Green");
+    otherwise it is Grey "Needs filing text".
+Runs only when ANTHROPIC_API_KEY is set. Results are cached per filing set, so a re-run is instant."""
+import concurrent.futures as cf
+import hashlib
+import html
+import json
+import os
+import re
+import time
+import urllib.request
+from datetime import date, timedelta
+
+from . import sec
+
+MODEL = os.environ.get("RF_TEXT_MODEL", "claude-sonnet-5-5")
+CACHE = sec.CACHE_DIR / "textai"
+CACHE.mkdir(parents=True, exist_ok=True)
+VERSION = "t1"
+
+# Text Flag Rules sheet → which flags each rule governs (matched on the flag's [TEXT] description)
+RULE_KEYS = [
+    ("c04.life", r"useful lives"), ("c10.reg / f.superv", r"government investigations|formal agreements|consent orders"),
+    ("h.fda", r"complete response|clinical holds|recalls"), ("c06.nongaap", r"adjusted operating income|earnings release"),
+    ("c09.cov", r"covenant"), ("f.reclass", r"AFS to HTM"), ("r.affoadj", r"AFFO"), ("r.leasespread", r"rent spread"),
+    ("r.distreq", r"REIT taxable income"), ("c01.pit / c01.catchup", r"catch-up|prior-period sales deductions"),
+    ("t.cogsclass", r"cost classification"), ("c11.relparty", r"related.party"), ("c11.cont", r"contingen"),
+]
+# Rules whose sheet text says that nothing found = Green ("never Grey: no filing means none")
+ABSENT_GREEN = {"c04.life", "c10.reg / f.superv", "h.fda", "c09.cov", "f.reclass", "t.cogsclass", "c10.turmoil"}
+EIGHTK_ITEMS = {"1.01": "Material agreement", "1.02": "Agreement terminated", "1.03": "Bankruptcy", "2.03": "New debt obligation",
+                "2.04": "Debt acceleration trigger", "2.05": "Exit / restructuring costs", "2.06": "Material impairment",
+                "3.01": "Delisting notice", "4.01": "Auditor change", "4.02": "Non-reliance on prior financials",
+                "5.02": "Officer / director change", "7.01": "Regulation FD", "8.01": "Other events", "2.02": "Earnings release"}
+STOP = set("""a an and are as at be by for from has have in into is it its of on or that the their this to with within without
+than then there these those was were will would per each any all other total net change changes ratio share shares year years
+amount amounts reported disclosed note notes data operating company""".split())
+
+
+# ------------------------------------------------------------------------------------------- documents ----
+def html_to_text(raw: bytes) -> str:
+    """Filing HTML → text that keeps table rows on their own lines (cells separated by |)."""
+    s = raw.decode("utf-8", errors="ignore")
+    s = re.sub(r"(?is)<(script|style|ix:header)[^>]*>.*?</\1>", " ", s)
+    s = re.sub(r"(?i)</t[dh]\s*>", " | ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d|table)\s*>", "\n", s)
+    s = re.sub(r"(?s)<[^>]+>", " ", s)
+    s = html.unescape(s).replace("\xa0", " ").replace("​", "")
+    s = re.sub(r"[ \t\r\f\v]+", " ", s)
+    s = re.sub(r"(\s*\|\s*)+\n", "\n", s)
+    s = re.sub(r"\n\s*\n+", "\n", s)
+    return s.strip()
+
+
+def _doc_text(cik, f, doc=None, cap=1_500_000):
+    raw = sec._get(sec.filing_url(cik, f["accessionNumber"], doc or f["primaryDocument"]), ttl=60 * 86400, binary=True)
+    return html_to_text(raw)[:cap]
+
+
+def _exhibit_991(cik, f):
+    """Exhibit 99.1 of an 8-K (the earnings release for Item 2.02)."""
+    acc = f["accessionNumber"].replace("-", "")
+    idx = json.loads(sec._get(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/index.json", ttl=60 * 86400))
+    names = [i["name"] for i in idx.get("directory", {}).get("item", []) if re.search(r"ex[-_]?99", i["name"], re.I) and i["name"].lower().endswith((".htm", ".html"))]
+    return _doc_text(cik, f, sorted(names)[0], cap=300_000) if names else ""
+
+
+def filings_list(sub):
+    rec = sub.get("filings", {}).get("recent", {})
+    return [{k: rec[k][i] for k in ("form", "filingDate", "reportDate", "accessionNumber", "primaryDocument", "items") if k in rec}
+            for i in range(len(rec.get("form", [])))]
+
+
+def window_filings(filings, end):
+    """Rule B12: filings for the twelve months ending on the year's end date (10-K for the window, latest 10-Q, 8-Ks)."""
+    e = date.fromisoformat(end)
+    start = e - timedelta(days=365)
+    tenk = next((f for f in filings if f["form"] in ("10-K", "10-KT", "20-F", "40-F") and f.get("reportDate")
+                 and date.fromisoformat(f["reportDate"]) <= e + timedelta(days=20)), None)
+    tenq = next((f for f in filings if f["form"] in ("10-Q", "10-QT") and f.get("reportDate")
+                 and (not tenk or f["reportDate"] > tenk["reportDate"]) and date.fromisoformat(f["reportDate"]) <= e + timedelta(days=5)), None)
+    eightk = [f for f in filings if f["form"] in ("8-K", "8-K/A") and start < date.fromisoformat(f["filingDate"]) <= e + timedelta(days=45)]
+    late = [f for f in filings if f["form"] in ("NT 10-K", "NT 10-Q") and start < date.fromisoformat(f["filingDate"]) <= e]
+    return tenk, tenq, eightk, late
+
+
+def events_8k(eightk, cik):
+    """8-Ks in the window with their item codes (shown on the dashboard; Items 4.01/4.02/5.02 feed the gate flags)."""
+    out = []
+    for f in eightk:
+        items = [i.strip() for i in (f.get("items") or "").split(",") if i.strip()]
+        out.append({"filed": f["filingDate"], "form": f["form"], "items": items,
+                    "labels": [EIGHTK_ITEMS.get(i, "Item " + i) for i in items if i not in ("9.01",)],
+                    "url": sec.filing_url(cik, f["accessionNumber"], f["primaryDocument"])})
+    return out
+
+
+# ------------------------------------------------------------------------------------------- retrieval ----
+def _rule_for(spec_what):
+    for rid, pat in RULE_KEYS:
+        if re.search(pat, spec_what, re.I):
+            return rid
+    return None
+
+
+def _keywords(flag, spec_what, rule):
+    text = f"{spec_what} {flag['name']} {flag.get('inputs', '')} {(rule or {}).get('extract', '')}"
+    words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", text)]
+    kws = [w for w in dict.fromkeys(words) if w not in STOP]
+    phrases = [p.lower() for p in re.findall(r"[A-Za-z][A-Za-z\- ]{6,40}", spec_what) if len(p.split()) >= 2]
+    return kws[:24], phrases[:6]
+
+
+def _chunks(text, size=1300):
+    paras = [p for p in text.split("\n") if p.strip()]
+    buf, out = "", []
+    for p in paras:
+        if len(buf) + len(p) > size and buf:
+            out.append(buf)
+            buf = buf[-200:]  # small overlap keeps a table header with its rows
+        buf += ("\n" if buf else "") + p
+    if buf:
+        out.append(buf)
+    return out
+
+
+def _strip_risk(text):
+    m = list(re.finditer(r"item\s*1a\.?\s*[\-–—:]?\s*risk\s+factors", text, re.I))
+    if not m:
+        return text
+    st = m[-1].start() if len(m) > 1 else m[0].start()
+    end = re.search(r"item\s*(1b|1c|2)\.?\s*[\-–—:]?\s*(unresolved|cybersecurity|properties)", text[st:], re.I)
+    return text[:st] + "\n" + text[st + end.start():] if end else text
+
+
+def retrieve(docs, flag, spec_what, rule, k=4, budget=6000):
+    """Top passages for one flag across the window's documents (risk factors left out: hypotheticals are not events)."""
+    kws, phrases = _keywords(flag, spec_what, rule)
+    scored = []
+    for d in docs:
+        for i, c in enumerate(d["chunks"]):
+            lc = c.lower()
+            hits = [w for w in kws if w in lc]
+            if len(hits) < 2 and not any(p in lc for p in phrases):
+                continue
+            score = sum(1.0 + len(w) / 8 for w in hits) + 4 * sum(1 for p in phrases if p in lc) + (0.5 if re.search(r"\$\s?\d|\d[\d,]{3,}", c) else 0)
+            scored.append((score, d["id"], i, c))
+    scored.sort(key=lambda t: -t[0])
+    out, used = [], 0
+    for score, did, i, c in scored:
+        if len(out) >= k or used + len(c) > budget:
+            continue
+        out.append({"doc": did, "text": c})
+        used += len(c)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ Claude ----
+SYSTEM = """You are a forensic-accounting analyst reading SEC filings for one company. For each flag you get the flag's
+formula, thresholds and the sheet's rule, plus passages copied from the filings for one twelve-month window.
+Rules:
+1. Use only the passages given. Never use outside knowledge about the company.
+2. For every answer copy the exact sentence or table row you relied on into "quote" (verbatim, at most 60 words).
+3. If the passages do not contain what the flag needs, set "found": false and leave value and quote empty. Do not guess.
+4. Hypothetical or risk-factor language ("may", "could") is not an event.
+5. Count only events first disclosed in this window when the rule counts events.
+6. Give "value" in the unit the thresholds use (percent as a number like 12.5, counts as integers, $ in millions).
+   Use the company figures provided for denominators when the formula needs them, and show the arithmetic in "calc".
+7. Answer with JSON only: {"flags":[{"id":..., "found":true|false, "value":number|null, "unit":"%|count|$M|x|days|pp|text",
+   "status":"G|Y|R|GREY", "quote":"...", "doc":"D1", "calc":"...", "summary":"one plain sentence"}]}"""
+
+
+def _call_claude(prompt, key, max_tokens=4000):
+    body = json.dumps({"model": MODEL, "max_tokens": max_tokens, "temperature": 0, "system": SYSTEM,
+                       "messages": [{"role": "user", "content": prompt}]}).encode()
+    req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
+        "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=150) as r:
+        out = json.loads(r.read())
+    text = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+    m = re.search(r"\{.*\}", text, re.S)
+    return json.loads(m.group(0)) if m else {"flags": []}
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9%$.]+", " ", (s or "").lower()).strip()
+
+
+def quote_ok(quote, docs_text):
+    """The quote must come from the filing: the whole quote after normalising, or (allowing for table spacing and an
+    ellipsis) a verbatim run of at least 8 words with 90% of its distinct words present in the passages."""
+    q = _norm(quote)
+    if len(q) < 12:
+        return False
+    if q in docs_text:
+        return True
+    words = q.split()
+    if len(words) < 8:
+        return False
+    run = any(" ".join(words[i:i + 8]) in docs_text for i in range(len(words) - 7))
+    pad = f" {docs_text} "
+    share = sum(1 for w in set(words) if f" {w} " in pad) / len(set(words))
+    return run and share >= 0.9
+
+
+# ---------------------------------------------------------------------------------------------- entry point ----
+def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, grade, deadline_s=200):
+    """flags: selected [TEXT] flags. specs: {flag id: spec}. fin: {year: {label: $M}}. grade(flag, value) → G/Y/R or None.
+    Returns ({flag id: {year: result}}, {year: [8-K events]}, status text)."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    t0 = time.time()
+    filings = filings_list(sub)
+    rules = {r["flag"]: r for r in text_rules}
+    windows = {y: window_filings(filings, e) for y, e in zip(years, period_ends)}
+    events = {y: events_8k(w[2], cik) for y, w in windows.items()}
+    if not key or not flags:
+        return {}, events, "AI reader off (ANTHROPIC_API_KEY not set)" if not key else "no text flags selected"
+
+    need_991 = any(_rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
+
+    def docs_for(y):
+        tenk, tenq, eightk, late = windows[y]
+        jobs = []
+        if tenk:
+            jobs.append(("10-K", tenk, None))
+        if tenq:
+            jobs.append(("10-Q", tenq, None))
+        keep = [f for f in eightk if set((f.get("items") or "").split(",")) - {"9.01", "2.02", "7.01", "5.07", ""}]
+        for f in keep[:8]:
+            jobs.append(("8-K", f, None))
+        if need_991:
+            er = [f for f in eightk if "2.02" in (f.get("items") or "")]
+            if er:
+                jobs.append(("8-K Ex.99.1", er[0], "991"))
+        return jobs
+
+    texts = {}
+
+    def fetch(job):
+        label, f, kind = job
+        k = (f["accessionNumber"], kind)
+        if k in texts:
+            return
+        try:
+            t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
+            texts[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
+        except Exception:
+            texts[k] = None
+
+    all_jobs = {y: docs_for(y) for y in years}
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(fetch, [j for js in all_jobs.values() for j in js]))
+
+    def run_year(y):
+        docs = []
+        for n, (label, f, kind) in enumerate(all_jobs[y], 1):
+            t = texts.get((f["accessionNumber"], kind))
+            if t:
+                docs.append({"id": f"D{n}", "label": f"{label} filed {f['filingDate']}" + (f" (items {f.get('items')})" if label == "8-K" else ""),
+                             "src": {"form": label, "filed": f["filingDate"], "url": sec.filing_url(cik, f["accessionNumber"], f["primaryDocument"])},
+                             "chunks": _chunks(t)})
+        if not docs:
+            return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": "Needs filing text: no 10-K, 10-Q or 8-K could be read for this window."} for f in flags}
+        sig = hashlib.sha1(json.dumps([VERSION, MODEL, [d["label"] for d in docs], sorted((f["id"], f["g"], f["y"], f["r"]) for f in flags)]).encode()).hexdigest()
+        cpath = CACHE / f"{ticker}_{y}_{sig}.json"
+        packs, prompt_parts = {}, []
+        for f in flags:
+            sp = specs[f["id"]]
+            rid = _rule_for(sp.what)
+            rule = rules.get(rid) if rid else None
+            ps = retrieve(docs, f, sp.what, rule)
+            packs[f["id"]] = (rid, ps)
+            prompt_parts.append(json.dumps({
+                "id": f["id"], "flag": f["name"], "needs": sp.what, "formula": f["formula"], "inputs": f.get("inputs", ""),
+                "green": f["g"], "yellow": f["y"], "red": f["r"],
+                "rule": ({"where": rule["where"], "extract": rule["extract"], "colour": rule["colour"], "grey": rule.get("grey", "")} if rule else None),
+                "passages": [{"doc": p["doc"], "text": p["text"]} for p in ps]}, ensure_ascii=False))
+        if cpath.exists():
+            ans = json.loads(cpath.read_text())
+        else:
+            if time.time() - t0 > deadline_s:
+                return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": "Needs filing text: reading did not finish in time. Re-run to complete it."} for f in flags}
+            head = (f"Window: twelve months ending {period_ends[years.index(y)]}.\nDocuments: " + "; ".join(f"{d['id']} = {d['label']}" for d in docs)
+                    + f"\nCompany figures for this window ($ millions, from XBRL): {json.dumps(fin.get(y, {}))}\n\nFlags:\n")
+            try:
+                ans = _call_claude(head + "\n".join(prompt_parts), key)
+                cpath.write_text(json.dumps(ans))
+            except Exception as e:
+                return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({type(e).__name__}). Re-run to try again."} for f in flags}
+        by_id = {a.get("id"): a for a in ans.get("flags", []) if isinstance(a, dict)}
+        docmap = {d["id"]: d for d in docs}
+        res = {}
+        for f in flags:
+            a = by_id.get(f["id"]) or {}
+            rid, ps = packs[f["id"]]
+            ptext = _norm(" \n ".join(p["text"] for p in ps))
+            read_list = ", ".join(d["label"] for d in docs)
+            base = {"sections": f"AI reader ({MODEL}) over: {read_list}", "rule": rid}
+            if not a.get("found"):
+                if rid in ABSENT_GREEN:
+                    res[f["id"]] = {**base, "status": "G", "value": 0 if "count" in (a.get("unit") or "count") else None, "unit": "count",
+                                    "detail": "None disclosed in the filings read for this window (the rule treats no disclosure as none)."}
+                else:
+                    res[f["id"]] = {**base, "status": "GREY", "reason": "text",
+                                    "detail": f"Needs filing text: {sp_what(specs, f)} was not found in the filings read ({read_list})."}
+                continue
+            quote = (a.get("quote") or "").strip()
+            if not quote_ok(quote, ptext):
+                res[f["id"]] = {**base, "status": "GREY", "reason": "text",
+                                "detail": "Needs filing text: the AI answer could not be matched to a sentence in the filing, so it was not used."}
+                continue
+            val = a.get("value")
+            val = float(val) if isinstance(val, (int, float)) else None
+            st = grade_text(f, val, a.get("status")) if val is not None else None
+            if st is None and val is None and a.get("status") in ("G", "Y", "R"):
+                st = a.get("status")  # thresholds are words only (e.g. 'Pressure and no impairment'): the model's reading, with its quote
+            if st is None:
+                res[f["id"]] = {**base, "status": "GREY", "reason": "text", "quote": quote,
+                                "detail": "Needs filing text: the filing mentions this item but the value could not be graded."}
+                continue
+            d = docmap.get(a.get("doc")) or (docmap.get(ps[0]["doc"]) if ps else None)
+            res[f["id"]] = {**base, "status": st, "value": val, "unit": _unit(a.get("unit")), "quote": quote, "source": d["src"] if d else None,
+                            "detail": (a.get("summary") or "").strip() + (f" Calculation: {a['calc']}" if a.get("calc") else ""), "ai": True}
+        return y, res
+
+    out = {}
+    with cf.ThreadPoolExecutor(max_workers=3) as ex:
+        for y, res in ex.map(run_year, years):
+            for fid, r in res.items():
+                out.setdefault(fid, {})[y] = r
+    return out, events, f"AI reader on ({MODEL})"
+
+
+def _tcond(t):
+    """Text-flag threshold → (op, number). Handles 'None disclosed', 'No transfers', '0', '1 change', '≥ 2 events', '≤ 3%'."""
+    from .engine import _cond  # noqa: PLC0415
+    t = (t or "").strip()
+    if re.match(r"^(none|no\b|0\b|0 changes|zero)", t, re.I):
+        return ("=", 0.0)
+    m = re.match(r"^(\d+)\s*(events?|changes?|waivers?|amendments?|orders?)?\b(?!\s*[%.x])", t, re.I)
+    if m and not re.match(r"^\d+\s*%", t):
+        return ("=", float(m.group(1)))
+    return _cond(t)
+
+
+def grade_text(flag, val, model_status=None):
+    """Grade a text-flag value with the library thresholds (rule D1). The model's colour is used only where the Red
+    limit adds a condition the number cannot show (", or any default / consent order / fine above …") and the model says Red."""
+    from .engine import _ok  # noqa: PLC0415
+    if val is None:
+        return None
+    g, y, r = _tcond(flag.get("g")), _tcond(flag.get("y")), _tcond(flag.get("r"))
+    if not (g or y or r):
+        return None
+    ok = lambda c: c is not None and (abs(val - c[1]) < 1e-9 if c[0] == "=" else _ok(val, c))  # noqa: E731
+    if model_status == "R" and re.search(r",\s*or\b", flag.get("r") or ""):
+        return "R"
+    if ok(g):
+        return "G"
+    if ok(y):
+        return "Y"
+    if r is None or ok(r) or (g and y):
+        return "R"
+    return None
+
+
+def sp_what(specs, f):
+    w = specs[f["id"]].what
+    return w[0].lower() + w[1:] if w else "the item"
+
+
+def _unit(u):
+    return {"%": "%", "count": "count", "$M": "$M", "x": "x", "days": "days", "pp": "pp"}.get((u or "").strip(), None)

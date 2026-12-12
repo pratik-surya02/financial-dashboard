@@ -2,6 +2,10 @@
 (function () {
   const $ = s => document.querySelector(s);
   const V = window.RFV, F = window.RF_FMT, API = window.RF_API, LS = window.RF_LS;
+  /* Log-in is switched off for now: the terminal opens straight away and settings are kept in this browser.
+     Set REQUIRE_LOGIN = true to bring back the sign-up / log-in screen (the server endpoints are still there). */
+  const REQUIRE_LOGIN = false;
+  const GUEST = { id: 'local', name: '', email: '', prefs: {} };
   const A = { mode: 'login', error: null, busy: false, email: '', name: '' };
   const S = { user: null, prefs: { watchlist: [], thresholds: {}, tags: {} }, view: 'home', tab: 'overview', data: null, year: null,
     filters: V.DEFAULT_FILTERS(), openFlag: null, draft: {}, error: null, menu: false, modal: false, reportFlag: null, query: '',
@@ -17,7 +21,8 @@
       return S.view === 'method' ? V.Method(S, S.library) : V.Library(S, S.library);
     }
     const d = S.data;
-    const banner = (S.error ? `<div class="banner err" style="margin-bottom:14px">${F.esc(S.error)}</div>` : '') +
+    const nText = d.flags.filter(x => x.kind === 'text').length;
+    const banner = ((d.textReader || '').startsWith('AI reader off') && nText ? `<div class="banner warn" style="margin-bottom:14px"><span>${nText} flag(s) on this screen are read from filing text. The AI reader is off on this server, so they stay Grey. Add ANTHROPIC_API_KEY in Vercel → Settings → Environment Variables, then redeploy.</span></div>` : '') + (S.error ? `<div class="banner err" style="margin-bottom:14px">${F.esc(S.error)}</div>` : '') +
       (d.overridden || d.forceSub ? `<div class="banner warn" style="margin-bottom:14px"><span>Your classification is active for ${F.esc(d.ticker)}, so this screen does not use the filing's revenue split.</span><button class="btn sm" id="resetTags">Reset to the filing split</button></div>` : '') +
       (Object.keys(S.prefs.thresholds || {}).some(k => d.flags.some(x => x.id === k)) ? `<div class="banner info" style="margin-bottom:14px"><span>Custom thresholds are applied to ${d.flags.filter(x => x.custom).length} flag(s) on this screen.</span><button class="btn sm" data-tab="flags" data-preset="custom">Show them</button></div>` : '');
     const body = { overview: V.Overview, flags: V.Flags, financials: V.Financials, classification: V.Classification, quality: V.Quality }[S.tab](S);
@@ -42,6 +47,7 @@
   let saveTimer = null;
   function savePrefs() {
     LS.set('rf:prefs:' + S.user.id, S.prefs);
+    if (!REQUIRE_LOGIN) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => API.savePrefs(S.prefs).catch(() => toast('Could not save your settings to the server; they are kept in this browser.')), 500);
   }
@@ -209,6 +215,7 @@
   document.addEventListener('visibilitychange', refreshQuote);
 
   /* ------------------------------------------------------------------ boot */
+  if (!REQUIRE_LOGIN) { enter(GUEST); return; }
   render();
   if (API.token) API.me().then(r => enter(r.user)).catch(err => { if (err.status === 401) API.setToken(null); A.error = err.status === 401 ? null : err.message; render(); });
 })();

@@ -1,6 +1,6 @@
 # RedFlag Terminal — forensic screen (Industry Map v3)
 
-Sign up, type any SEC-registered ticker, and the app reads the company's 10-K, 10-Q and 8-K filings from SEC EDGAR, splits revenue
+Type any SEC-registered ticker (log-in is switched off for now: `REQUIRE_LOGIN` in `public/src/app.js`), and the app reads the company's 10-K, 10-Q and 8-K filings from SEC EDGAR, splits revenue
 into the 45 sub-industries, selects the flags with the Industry Map rules, grades Year 1–3 (each a trailing-twelve-month window
 ending on a quarter-end) against the Flag Library thresholds and shows a health score per year.
 
@@ -22,7 +22,8 @@ Environment variables (Project → Settings → Environment Variables):
 | `RESEND_API_KEY` | Alternative to SMTP for the welcome e-mail | `re_...` |
 | `APP_URL` | Link in the welcome e-mail (defaults to the site that made the request) | `https://redflag.vercel.app` |
 | `WELCOME_EMAIL_ALL=1` | Send the welcome e-mail to every sign-up, not only Gmail addresses | |
-| `ANTHROPIC_API_KEY` | Optional: Claude tags revenue lines (forced choice from the 45 IDs) instead of keyword rules | |
+| `ANTHROPIC_API_KEY` | **The AI filing reader.** Reads the 10-K, latest 10-Q and 8-Ks of each window for every [TEXT] flag (and tags revenue lines). Without it those flags stay Grey. | `sk-ant-...` |
+| `RF_TEXT_MODEL` | Optional: model for the filing reader (default `claude-sonnet-5-5`) | `claude-haiku-5-5` |
 
 `GET /api/v1/health` shows whether accounts use Postgres and whether the welcome e-mail is configured.
 
@@ -45,7 +46,8 @@ Edit `backend/data/RedFlag_Industry_Map.xlsx` (thresholds, Applies?, Fill type, 
 | Part B periods (B1 anchor, B3 period lengths, B4 TTM, B6 single quarter, B7 balances, B8 AVG5 / AVG(n) / AVG2, B10 share counts, B11 10-K-only inputs) and Part C inputs (C1 tag order, C2 tag-chain alerts, C3 Derived / Derived (residual), C4 parts, C5 continuing ops, C7 zero rule, C8 Not applicable, C11 checks) | `backend/app/inputs.py` |
 | One evaluator per distinct formula | `backend/app/formulas.py` |
 | Part A selection, Part D grading (D1 custom thresholds, D3 trend rule), C10 Grey reasons, Part E score (per-year revenue weights, cap, Low coverage) | `backend/app/engine.py` |
-| B12 / D4 text and event flags: gate flags, and readers for useful-life changes, regulatory actions, supervisory actions, FDA events, covenant waivers, cost-classification changes, AFS→HTM transfers (each quotes its sentence) | `backend/app/textflags.py` |
+| AI filing reader for every [TEXT] flag: collects the 10-K, latest 10-Q and 8-Ks (with Exhibit 99.1 for non-GAAP) of each window, sends the matching passages with the flag's formula, thresholds and Text Flag Rule, rejects any answer whose quote is not in the filing, and grades the value in code | `backend/app/textai.py` |
+| B12 / D4 text and event flags: gate flags, and rule-based fallback readers for useful-life changes, regulatory actions, supervisory actions, FDA events, covenant waivers, cost-classification changes, AFS→HTM transfers (each quotes its sentence) | `backend/app/textflags.py` |
 | 10-K XBRL instance: revenue table (all fiscal-year columns), Level 3 assets, major-customer concentration | `backend/app/segments.py` |
 | Accounts (PBKDF2 passwords, signed tokens, saved watchlist / thresholds / classification) and welcome e-mail | `backend/app/auth.py`, `backend/app/mailer.py` |
 | API | `backend/app/main.py` |
@@ -63,6 +65,7 @@ How each flag is calculated is in the **How the app calculates it** column (R) o
 
 ## Tests
 ```bash
+python backend/tests/test_textai.py    # AI reader: quote check, code grading, 'nothing found' per the sheet, 8-K list, cache
 python backend/tests/test_rules.py     # rulebook: B4, B8, B10, B11 (and its guard), C2, C7, D1, D3, Part E worked example 4
 python backend/tests/test_values.py    # 15 ratios checked by hand (Beneish, Altman, …)
 python backend/tests/test_v2.py        # full pipeline offline (needs fastapi)

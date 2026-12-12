@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 import os
 
-from . import auth, engine, extract, mailer, sec, segments, store, textflags, yahoo
+from . import auth, engine, extract, mailer, sec, segments, store, textai, textflags, yahoo
 from .inputs import INPUTS, Resolver
 from .taxonomy import SUB_NAMES, sic_anchor
 
@@ -273,11 +273,41 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
             if kind:
                 readers[f["id"]] = kind
     need_text = any(f["gate"] for f in sel["flags"]) or bool(readers)
-    fin = {}
+    fin, fin_ai = {}, {}
+    AI_FIG = [("rev", "Revenue"), ("ebit", "Operating income"), ("pretax", "Pre-tax income"), ("ni", "Net income"), ("cfo", "Operating cash flow"),
+              ("ta", "Total assets"), ("eq", "Total equity"), ("cogs", "Cost of revenue"), ("sga", "SG&A"), ("inv", "Inventory"),
+              ("ltd", "Long-term debt"), ("cash", "Cash"), ("loans", "Loans"), ("deposits", "Deposits")]
     for y in years:
         g = lambda n: (R.get(n, y).val if R.get(n, y) is not None else None)  # noqa: E731
         fin[y] = {"pretax": g("pretax"), "ebit": g("ebit"), "eq": g("eq")}
-    text_results = textflags.run(cik, sub, R.period_ends[-len(years):], years, readers=readers, fin=fin) if need_text else {}
+        fin_ai[y] = {label: round(g(k), 1) for k, label in AI_FIG if k in engine.INPUTS and g(k) is not None}
+    pe = R.period_ends[-len(years):]
+    try:
+        text_results = textflags.run(cik, sub, pe, years, readers=readers, fin=fin) if need_text else {}
+    except Exception as e:  # filing text unreadable: gate flags go Grey, the numeric report still loads
+        text_results = {"_error": str(type(e).__name__)}
+    # AI reader for every selected [TEXT] flag (10-K, latest 10-Q and 8-Ks of each window); rule readers are the fallback
+    text_flags = [f for f in sel["flags"] if engine.SPEC_OF.get(f["id"]) is not None and engine.SPEC_OF[f["id"]].kind == "text"]
+    ai_status, events = "AI reader off", {}
+    try:
+        ai, events, ai_status = textai.read(cik, ticker, sub, years, pe, [{**f, **(thresholds.get(f["id"]) or {})} for f in text_flags],
+                                            {f["id"]: engine.SPEC_OF[f["id"]] for f in text_flags}, engine.LIB.get("textRules", []), fin_ai,
+                                            lambda fl, v: engine.grade_value(fl, engine.Spec(kind="calc"), v, None, 0, custom=True),
+                                            deadline_s=max(30, 230 - (time.time() - t0)))
+        for fid, by_year in ai.items():
+            cur = text_results.setdefault(fid, {})
+            for y, r in by_year.items():
+                if r["status"] != "GREY" or not cur.get(y) or cur[y].get("status") == "GREY":
+                    cur[y] = r
+    except Exception as e:
+        ai_status = f"AI reader failed ({type(e).__name__}); rule-based readers used"
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        for f in text_flags:
+            for y in years:
+                r = text_results.get(f["id"], {}).get(y)
+                if r is None or (r.get("status") == "GREY" and "not automated" not in r.get("detail", "")):
+                    text_results.setdefault(f["id"], {})[y] = r or {"status": "GREY", "reason": "text",
+                        "detail": "Needs filing text: set ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
     C = engine.Calc(R)
     results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"]}
     scores = engine.score(sel, results, years, year_shares)
@@ -301,7 +331,9 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
             "g", "y", "r", "why", "greenMeans", "gate", "text", "basis", "note")
     flags_out = []
     for f in sel["flags"]:
-        o = {**{k: f.get(k) for k in keys}, "results": results[f["id"]]["years"], "custom": results[f["id"]]["custom"]}
+        sp = engine.SPEC_OF.get(f["id"])
+        o = {**{k: f.get(k) for k in keys}, "results": results[f["id"]]["years"], "custom": results[f["id"]]["custom"],
+             "kind": sp.kind if sp is not None else "text"}
         if o["custom"]:
             o.update({k: thresholds[f["id"]][k] for k in ("g", "y", "r") if thresholds[f["id"]].get(k)})
             o["defaults"] = {k: f[k] for k in ("g", "y", "r")}
@@ -323,6 +355,8 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
                       "categories": sel["categories"], "notes": sel["notes"]},
         "flags": flags_out, "scores": scores,
         "checks": [c for c in R.checks.values() if c["year"] in years],
+        "events8k": events,
+        "textReader": ai_status,
         "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],
         "yearShares": year_shares,
         "anchorDate": R.latest_end,

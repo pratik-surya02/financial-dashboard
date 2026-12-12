@@ -92,6 +92,10 @@
           <div class="sheet-b sm">Anchor date (end of Year 3): <b>${F.date(d.anchorDate || d.latestPeriodEnd)}</b><br>Report generated ${F.date(d.generated.slice(0, 10))} in ${d.elapsed}s.
           ${d.discontinuedOps ? '<br>Discontinued operations reported: income and cash-flow figures use continuing operations for all years (rule C5).' : ''}
           <br>Revenue split locked to 10-K accession ${e(d.lock.accession)}, so every user sees the same classification until the next 10-K.</div></section>
+        <section class="sheet"><div class="sheet-h"><h3>8-K filings in each window</h3><span class="xs mute">${e(d.textReader || '')}</span></div>
+          ${d.years.map((y, i) => { const ev = (d.events8k || {})[y] || []; return `<div class="sheet-b" style="border-bottom:1px solid var(--rule-2)"><h4>Year ${i + 1}: ${e(d.periods[y].label)}</h4>
+            ${ev.length ? `<table class="t"><tbody>${ev.map(x => `<tr><td style="width:110px">${F.date(x.filed)}</td><td>${x.labels.length ? e(x.labels.join(', ')) : '<span class="mute">Exhibits only</span>'}</td><td class="r"><a href="${e(x.url)}" target="_blank" rel="noopener">Open</a></td></tr>`).join('')}</tbody></table>`
+              : '<p class="sm mute" style="margin:4px 0 0">No 8-K filed in this window.</p>'}</div>`; }).join('')}</section>
         <section class="sheet"><div class="sheet-h"><h3>Period labels</h3></div><table class="t"><tbody>${d.years.map((y, i) => `<tr><td>Year ${i + 1}</td><td>${e(d.periods[y].label)}${d.periods[y].fiscalYearEnd ? ' (fiscal year-end: the 10-K annual figure)' : ''}</td></tr>`).join('')}</tbody></table></section>
       </div></div>`;
   };
@@ -101,7 +105,7 @@
   V.Home = function (S) {
     const e = f().esc, u = S.user || {}, wl = S.prefs.watchlist || [];
     return `<div class="welcome"><section class="sheet"><div class="sheet-b" style="padding:26px">
-      <h2>Good to see you, ${e((u.name || '').split(' ')[0])}.</h2>
+      <h2>${u.name ? `Good to see you, ${e(u.name.split(' ')[0])}.` : 'Screen a company'}</h2>
       <p class="mute" style="max-width:62ch">Search any US-listed company above, or start with one of these. The screen reads the company's latest 10-K and 10-Q filings,
         selects the flags for its sub-industries and grades three trailing-twelve-month years.</p>
       <div class="quick">${QUICK.map(t => `<button class="btn" data-open="${t}">${t}</button>`).join('')}</div>
@@ -111,7 +115,7 @@
   };
   V.Watchlist = function (S) {
     const e = f().esc, wl = S.prefs.watchlist || [];
-    return `<section class="sheet"><div class="sheet-h"><h3>Watchlist</h3><span class="xs mute">Saved to your account. Scores are from the last time you opened each company.</span></div>
+    return `<section class="sheet"><div class="sheet-h"><h3>Watchlist</h3><span class="xs mute">Saved in this browser. Scores are from the last time you opened each company.</span></div>
       ${wl.length ? `<table class="t"><thead><tr><th>Company</th><th class="r">Year 3 score</th><th>Label</th><th>Period</th><th>Saved</th><th></th></tr></thead><tbody>
       ${wl.map(w => `<tr class="click" data-open="${e(w.ticker)}"><td><b>${e(w.ticker)}</b> <span class="mute">${e(w.name || '')}</span></td><td class="r"><b>${w.score == null ? '—' : w.score}</b></td>
         <td style="color:${f().bandColor(w.band)}">${e(w.label || '')}</td><td>${e(w.period || '')}</td><td>${f().date((w.at || '').slice(0, 10))}</td>

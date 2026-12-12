@@ -92,7 +92,8 @@
         ${r.trend ? `<p class="sm" style="margin:0 0 8px">${e(r.trend)}</p>` : ''}
         ${(r.notes || []).map(n => `<span class="note-pill">${e(n)}</span>`).join('')}
         ${r.quote ? `<blockquote class="quote">${e(r.quote)}</blockquote>` : ''}
-        ${src ? `<div class="xs">Source: ${src}${r.sections ? '. Read: ' + e(r.sections) : ''}</div>` : ''}
+        ${src ? `<div class="xs">Source: ${src}</div>` : ''}${r.sections ? `<div class="xs mute">Read: ${e(r.sections)}</div>` : ''}
+        ${r.ai ? '<div class="xs mute">The quote above was checked against the filing text before this result was used.</div>' : ''}
         ${figs ? `<table class="t figs" style="margin-top:10px"><thead><tr><th>Figure</th><th class="r">Value</th><th>Period and filing</th></tr></thead><tbody>${figs}</tbody></table>` : ''}
       </div></div>`;
   };

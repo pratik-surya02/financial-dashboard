@@ -42,7 +42,7 @@
     login: (email, password) => req('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }, 15000),
     me: () => req('/api/v1/auth/me', {}, 10000),
     savePrefs: prefs => req('/api/v1/auth/prefs', { method: 'PUT', body: JSON.stringify({ prefs }) }, 10000),
-    analyze: (ticker, o = {}) => req('/api/v1/analyze', { method: 'POST', body: JSON.stringify({ ticker, tags: o.tags || null, forceSub: o.forceSub || null, thresholds: o.thresholds || null }) }, 120000),
+    analyze: (ticker, o = {}) => req('/api/v1/analyze', { method: 'POST', body: JSON.stringify({ ticker, tags: o.tags || null, forceSub: o.forceSub || null, thresholds: o.thresholds || null }) }, 290000),
     async quote(t) { try { return await req('/api/v1/quote/' + encodeURIComponent(t), {}, 10000); } catch (e) { return null; } },
     async search(q) { if (!q) return []; try { return await req('/api/v1/search?q=' + encodeURIComponent(q), {}, 6000); } catch (e) { return []; } },
     async library() { if (this._lib) return this._lib; const r = await fetch('data/library.json'); this._lib = await r.json(); return this._lib; }

@@ -380,12 +380,16 @@ class Resolver:
     prior-year year-to-date (or the fiscal-year value when the period ends on a fiscal year-end).
     Balances: the balance reported at the period end (latest filing wins)."""
 
-    FORMS = ("10-K", "10-Q", "8-K", "20-F", "40-F", "6-K", "10-KT", "10-QT")
+    # Rule B2: figures come from 10-K and 10-Q filings and their amendments (10-K/A, 10-Q/A); transition reports and
+    # foreign-filer annual reports count as 10-Ks. 8-Ks are read for text and events (rule B12), not for figures.
+    FORMS = ("10-K", "10-Q", "10-KT", "10-QT", "20-F", "40-F")
+    ANNUAL_FORMS = ("10-K", "10-KT", "20-F", "40-F")
 
     def __init__(self, facts, revenue_lines_total=None, latest_fy=None):
         self.facts = facts
         self.lines_total = revenue_lines_total  # $M, latest fiscal year only
         self._cache = {}
+        self._busy = set()  # inputs being resolved right now: a fallback can never call itself again (cogs ↔ gp)
         self.fy_ends = self._fiscal_year_ends()          # fiscal year-ends from 10-K annual values
         self.period_ends = self._period_ends()           # TTM period ends, oldest → newest (up to 5)
         self.years = [_d(e).year for e in self.period_ends]
@@ -441,9 +445,11 @@ class Resolver:
         return out
 
     def _fiscal_year_ends(self):
+        """Fiscal year-ends = end dates of 350–380-day values reported in a 10-K (rule B3)."""
         ends = set()
-        for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss", "NetCashProvidedByUsedInOperatingActivities"):
-            ends |= set(self._annual(c, "USD", "flow").keys())
+        for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss", "NetCashProvidedByUsedInOperatingActivities",
+                  "ProfitLoss", "OperatingIncomeLoss", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"):
+            ends |= {en for en, e in self._annual(c, "USD", "flow").items() if e.get("form", "").startswith(self.ANNUAL_FORMS)}
         merged = []
         for e in sorted(ends):
             if merged and (_d(e) - _d(merged[-1])).days < 300:
@@ -453,10 +459,14 @@ class Resolver:
         return merged[-6:]
 
     def _period_ends(self):
-        """Latest quarter-end with an income or cash-flow value, then the same quarter 1–4 years earlier."""
+        """Rule B1: the anchor is the latest period end covered by a filed 10-Q or 10-K (the period that filing reports,
+        not a comparative column); Year 2 and Year 1 end on the same quarter-end one and two years earlier."""
         latest = None
-        for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss", "NetCashProvidedByUsedInOperatingActivities"):
-            for (st, en) in self._entries(c, "USD", "flow"):
+        for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss", "NetCashProvidedByUsedInOperatingActivities",
+                  "ProfitLoss"):
+            for (st, en), e in self._entries(c, "USD", "flow").items():
+                if not e.get("form", "").startswith(("10-Q", "10-K", "10-QT", "10-KT", "20-F", "40-F")):
+                    continue
                 if latest is None or en > latest:
                     latest = en
         if not latest:
@@ -475,24 +485,43 @@ class Resolver:
             return None
         E = _d(end)
         dur = lambda st, en: (_d(en) - _d(st)).days  # noqa: E731
-        # 1) the end date is a fiscal year-end: TTM = the 10-K annual figure
-        for (st, en), e in ents.items():
-            if self._near(en, end) and _in(dur(st, en), ANNUAL_D):
-                return e["val"], "Fiscal year (10-K)", e, e
-        # 2) latest 10-K annual + current year-to-date − prior-year same year-to-date (both YTDs from the same 10-Q)
-        fy_prev = [en for (st, en) in ents if _in(dur(st, en), ANNUAL_D) and _d(en) < E - timedelta(days=20)]
-        if fy_prev:
-            F = max(fy_prev)
-            fy = next(e for (st, en), e in ents.items() if en == F and _in(dur(st, en), ANNUAL_D))
-            fy_start = (_d(F) + timedelta(days=1)).isoformat()
-            ytd = next((e for (st, en), e in ents.items() if self._near(en, end) and self._near(st, fy_start)
-                        and any(_in(dur(st, en), w) for w in YTD_D)), None)
-            if ytd:
-                d0 = dur(ytd["start"], ytd["end"])
-                pend = _yago(E).isoformat()
-                prior = next((e for (st, en), e in ents.items() if self._near(en, pend) and abs(dur(st, en) - d0) <= 10), None)
-                if prior:
-                    return ytd["val"] + fy["val"] - prior["val"], "TTM: latest 10-K annual + current YTD − prior-year YTD (rule B4)", ytd, prior
+        is_fye = any(self._near(f, end, 7) for f in self.fy_ends)
+        # 1) the end date is a fiscal year-end: TTM = the 10-K annual figure (rule B3: 350–380 days ending on a fiscal year-end)
+        if is_fye:
+            best = None
+            for (st, en), e in ents.items():
+                if self._near(en, end, 7) and _in(dur(st, en), ANNUAL_D):
+                    rank = (e.get("form", "").startswith(self.ANNUAL_FORMS), e.get("filed", ""))
+                    if best is None or rank > best[0]:
+                        best = (rank, e)
+            if best:
+                return best[1]["val"], "Fiscal year (10-K)", best[1], best[1]
+        # 2) rule B4: latest 10-K annual + current year-to-date − prior-year year-to-date, both YTDs from the same 10-Q
+        prior_fy = [f for f in self.fy_ends if _d(f) < E - timedelta(days=20)]
+        if prior_fy:
+            F = max(prior_fy)
+            fy = None
+            for (st, en), e in ents.items():
+                if self._near(en, F, 7) and _in(dur(st, en), ANNUAL_D) and (fy is None or e.get("filed", "") > fy.get("filed", "")):
+                    fy = e
+            fy_start = _d(F) + timedelta(days=1)
+            if fy:
+                ytd = None
+                for (st, en), e in ents.items():
+                    if self._near(en, end, 7) and abs((_d(st) - fy_start).days) <= 7 and any(_in(dur(st, en), w) for w in YTD_D):
+                        if ytd is None or e.get("filed", "") > ytd.get("filed", ""):
+                            ytd = e
+                if ytd:
+                    d0 = dur(ytd["start"], ytd["end"])
+                    pend, pstart = _yago(E), _yago(fy_start)
+                    cands = [e for (st, en), e in ents.items() if abs((_d(en) - pend).days) <= 7 and abs((_d(st) - pstart).days) <= 7
+                             and abs(dur(st, en) - d0) <= 10]
+                    same = [e for e in cands if e.get("accn") and e.get("accn") == ytd.get("accn")]  # comparative column of the same 10-Q
+                    prior = (same or sorted(cands, key=lambda e: e.get("filed", ""), reverse=True) or [None])[0]
+                    if prior:
+                        how = "same 10-Q" if same else "prior-year 10-Q"
+                        return (ytd["val"] + fy["val"] - prior["val"],
+                                f"TTM (rule B4): FY{_d(F).year} 10-K annual + {round(d0 / 30.4)}-month YTD − prior-year YTD ({how})", ytd, prior)
         # 3) four discrete quarters (only where every quarter is reported on its own)
         qs = []
         for k in range(4):
@@ -612,6 +641,17 @@ class Resolver:
         key = ("v", name, year)
         if key in self._cache:
             return self._cache[key]
+        if key in self._busy:  # a fallback chain came back to an input it is already resolving
+            return None
+        self._busy.add(key)
+        try:
+            res = self._get(name, year)
+        finally:
+            self._busy.discard(key)
+        self._cache[key] = res
+        return res
+
+    def _get(self, name, year):
         spec = INPUTS[name]
         end = self.end_of.get(year)
         res = None
@@ -649,7 +689,6 @@ class Resolver:
                         break
             if res is None and name in EVENT and self.appeared_recently(name):  # rule C7
                 res = Value(0.0, "Not reported", False, [], "", "", end, "Not reported this period — counts as 0 (rule C7)", zero=True)
-        self._cache[key] = res
         return res
 
     def _extra_value(self, name, end):
@@ -756,10 +795,16 @@ class Resolver:
         return None
 
     # ---------------- rule 8: which grey ----------------
-    def appeared_recently(self, name):
-        """True if any of the input's tags appears in any filing (any form) in the last five years."""
+    def appeared_recently(self, name, _seen=None):
+        """True if any of the input's tags appears in any filing in the last five years (directly or through the parts
+        of its fallback formula). `_seen` stops loops such as cost of revenue ↔ gross profit."""
         if not self.latest_end:
             return False
+        _seen = set() if _seen is None else _seen
+        if name in _seen:
+            return False
+        _seen.add(name)
+
         since = _d(self.latest_end) - timedelta(days=5 * 366)
         spec = INPUTS[name]
         tags = set(spec.tags) | set(CONTINUING.get(name, ([], None, ""))[0])
@@ -768,8 +813,7 @@ class Resolver:
                 for e in self._units(tag, unit):
                     if _d(e["end"]) >= since:
                         return True
-        return any(self.appeared_recently(p) for p in _fallback_parts(spec))
-        return False
+        return any(self.appeared_recently(p, _seen) for p in _fallback_parts(spec) if p in INPUTS)
 
     def missing_reason(self, name, year=None):
         """Rules C2 / C8: 'na' only when the item has not appeared in five years and cannot be a core item."""

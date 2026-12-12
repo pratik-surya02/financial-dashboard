@@ -318,6 +318,8 @@ def evaluate(flag, C: Calc, years, text_results, custom=None):
             out["years"][y] = {"status": "GREY", "reason": m.reason, "detail": detail, "input": label}
         except ZeroDivisionError:
             out["years"][y] = {"status": "GREY", "reason": "nm", "detail": GREY_TEXT["nm"] + " (zero denominator)"}
+        except Exception as ex:  # never let one flag break the report
+            out["years"][y] = {"status": "GREY", "reason": "check", "detail": f"{GREY_TEXT['check']}: calculation error ({type(ex).__name__})"}
     apply_trend_rule(flag, spec, out["years"], years)
     return out
 
