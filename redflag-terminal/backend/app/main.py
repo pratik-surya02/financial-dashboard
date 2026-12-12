@@ -301,13 +301,13 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
                     cur[y] = r
     except Exception as e:
         ai_status = f"AI reader failed ({type(e).__name__}); rule-based readers used"
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not textai.provider()[0]:
         for f in text_flags:
             for y in years:
                 r = text_results.get(f["id"], {}).get(y)
                 if r is None or (r.get("status") == "GREY" and "not automated" not in r.get("detail", "")):
                     text_results.setdefault(f["id"], {})[y] = r or {"status": "GREY", "reason": "text",
-                        "detail": "Needs filing text: set ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
+                        "detail": "Needs filing text: add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
     C = engine.Calc(R)
     results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"]}
     scores = engine.score(sel, results, years, year_shares)

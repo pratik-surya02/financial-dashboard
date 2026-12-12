@@ -68,8 +68,43 @@ def main():
     print("AI READER TESTS PASS", {i: r[i]["status"] for i in ids})
 
 
+def test_gemini():
+    """Free Gemini path: request shape, JSON parsing, one 429 retry, same quote check."""
+    import io
+    import json as _j
+    import urllib.error
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ["GEMINI_API_KEY"] = "g-test"
+    textai.time.sleep = lambda s: None
+    seen = {"n": 0}
+    answer = {"flags": [{"id": "S1.1-04-2", "found": True, "value": 2.0, "unit": "%", "doc": "D1",
+                         "quote": "we changed the estimated useful lives of our servers from four to six years"}]}
+
+    def fake_urlopen(req, timeout=0):
+        seen["n"] += 1
+        assert "generativelanguage.googleapis.com" in req.full_url and req.headers.get("X-goog-api-key") == "g-test"
+        body = _j.loads(req.data)
+        assert body["generationConfig"]["temperature"] == 0 and body["system_instruction"]["parts"][0]["text"]
+        if seen["n"] == 1:
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
+        resp = {"candidates": [{"content": {"parts": [{"text": _j.dumps(answer)}]}}]}
+        return io.BytesIO(_j.dumps(resp).encode())
+
+    class Ctx(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    textai.urllib.request.urlopen = lambda req, timeout=0: Ctx(fake_urlopen(req, timeout).getvalue())
+    F = {f["id"]: f for f in engine.FLAGS}
+    out, _, status = textai.read("320193", "GEM", SUB, [2026], ["2026-03-31"], [F["S1.1-04-2"]], {"S1.1-04-2": engine.SPEC_OF["S1.1-04-2"]},
+                                 engine.LIB["textRules"], {2026: {"Pre-tax income": 6000.0}}, None)
+    r = out["S1.1-04-2"][2026]
+    assert status.startswith("AI reader on (gemini") and r["status"] == "Y" and seen["n"] == 2, (status, r, seen)
+    print("GEMINI READER TEST PASSES", r["status"])
+
+
 if __name__ == "__main__":
     import shutil
     shutil.rmtree(textai.CACHE, ignore_errors=True)
     textai.CACHE.mkdir(parents=True, exist_ok=True)
     main()
+    test_gemini()

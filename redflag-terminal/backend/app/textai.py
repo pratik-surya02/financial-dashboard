@@ -11,7 +11,7 @@ Guards against invented answers (applies to every company):
   * When Claude returns a number, the code grades it against the Flag Library thresholds itself (rule D1).
   * 'Nothing found' is Green only where the Text Flag Rules sheet says so (e.g. "None disclosed = Green");
     otherwise it is Grey "Needs filing text".
-Runs only when ANTHROPIC_API_KEY is set. Results are cached per filing set, so a re-run is instant."""
+Runs when ANTHROPIC_API_KEY (Claude) or GEMINI_API_KEY (Google Gemini, free tier) is set. Results are cached per filing set, so a re-run is instant."""
 import concurrent.futures as cf
 import hashlib
 import html
@@ -19,12 +19,24 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
 from . import sec
 
 MODEL = os.environ.get("RF_TEXT_MODEL", "claude-sonnet-5-5")
+# Free option: Google Gemini (key from aistudio.google.com, no card). "gemini-flash-latest" always points at the current Flash model.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+
+
+def provider():
+    """Which AI reads the filings: Claude if ANTHROPIC_API_KEY is set, else Gemini if GEMINI_API_KEY is set, else none."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return "claude", os.environ["ANTHROPIC_API_KEY"], MODEL
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return "gemini", os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"), GEMINI_MODEL
+    return None, None, None
 CACHE = sec.CACHE_DIR / "textai"
 CACHE.mkdir(parents=True, exist_ok=True)
 VERSION = "t1"
@@ -193,6 +205,33 @@ def _call_claude(prompt, key, max_tokens=4000):
     return json.loads(m.group(0)) if m else {"flags": []}
 
 
+def _call_gemini(prompt, key, model, max_tokens=4000):
+    """Gemini generateContent with JSON output. Free-tier keys allow a few requests a minute: on HTTP 429 wait and retry."""
+    body = json.dumps({"system_instruction": {"parts": [{"text": SYSTEM}]},
+                       "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                       "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}).encode()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    for attempt in range(3):
+        req = urllib.request.Request(url, data=body, headers={"x-goog-api-key": key, "content-type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=150) as r:
+                out = json.loads(r.read())
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503) and attempt < 2:
+                time.sleep(20 * (attempt + 1))
+                continue
+            raise
+    parts = ((out.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts)
+    m = re.search(r"\{.*\}", text, re.S)
+    return json.loads(m.group(0)) if m else {"flags": []}
+
+
+def _ask(prov, prompt, key, model):
+    return _call_gemini(prompt, key, model) if prov == "gemini" else _call_claude(prompt, key)
+
+
 def _norm(s):
     return re.sub(r"[^a-z0-9%$.]+", " ", (s or "").lower()).strip()
 
@@ -218,14 +257,14 @@ def quote_ok(quote, docs_text):
 def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, grade, deadline_s=200):
     """flags: selected [TEXT] flags. specs: {flag id: spec}. fin: {year: {label: $M}}. grade(flag, value) → G/Y/R or None.
     Returns ({flag id: {year: result}}, {year: [8-K events]}, status text)."""
-    key = os.environ.get("ANTHROPIC_API_KEY")
+    prov, key, model = provider()
     t0 = time.time()
     filings = filings_list(sub)
     rules = {r["flag"]: r for r in text_rules}
     windows = {y: window_filings(filings, e) for y, e in zip(years, period_ends)}
     events = {y: events_8k(w[2], cik) for y, w in windows.items()}
     if not key or not flags:
-        return {}, events, "AI reader off (ANTHROPIC_API_KEY not set)" if not key else "no text flags selected"
+        return {}, events, "AI reader off (no ANTHROPIC_API_KEY or GEMINI_API_KEY set)" if not key else "no text flags selected"
 
     need_991 = any(_rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
 
@@ -272,7 +311,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                              "chunks": _chunks(t)})
         if not docs:
             return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": "Needs filing text: no 10-K, 10-Q or 8-K could be read for this window."} for f in flags}
-        sig = hashlib.sha1(json.dumps([VERSION, MODEL, [d["label"] for d in docs], sorted((f["id"], f["g"], f["y"], f["r"]) for f in flags)]).encode()).hexdigest()
+        sig = hashlib.sha1(json.dumps([VERSION, model, [d["label"] for d in docs], sorted((f["id"], f["g"], f["y"], f["r"]) for f in flags)]).encode()).hexdigest()
         cpath = CACHE / f"{ticker}_{y}_{sig}.json"
         packs, prompt_parts = {}, []
         for f in flags:
@@ -294,7 +333,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             head = (f"Window: twelve months ending {period_ends[years.index(y)]}.\nDocuments: " + "; ".join(f"{d['id']} = {d['label']}" for d in docs)
                     + f"\nCompany figures for this window ($ millions, from XBRL): {json.dumps(fin.get(y, {}))}\n\nFlags:\n")
             try:
-                ans = _call_claude(head + "\n".join(prompt_parts), key)
+                ans = _ask(prov, head + "\n".join(prompt_parts), key, model)
                 cpath.write_text(json.dumps(ans))
             except Exception as e:
                 return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({type(e).__name__}). Re-run to try again."} for f in flags}
@@ -306,7 +345,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             rid, ps = packs[f["id"]]
             ptext = _norm(" \n ".join(p["text"] for p in ps))
             read_list = ", ".join(d["label"] for d in docs)
-            base = {"sections": f"AI reader ({MODEL}) over: {read_list}", "rule": rid}
+            base = {"sections": f"AI reader ({model}) over: {read_list}", "rule": rid}
             if not a.get("found"):
                 if rid in ABSENT_GREEN:
                     res[f["id"]] = {**base, "status": "G", "value": 0 if "count" in (a.get("unit") or "count") else None, "unit": "count",
@@ -339,7 +378,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():
                 out.setdefault(fid, {})[y] = r
-    return out, events, f"AI reader on ({MODEL})"
+    return out, events, f"AI reader on ({model})"
 
 
 def _tcond(t):
