@@ -16,11 +16,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import engine, extract, sec, segments, store, textflags, yahoo
+import os
+
+from . import auth, engine, extract, mailer, sec, segments, store, textflags, yahoo
 from .inputs import INPUTS, Resolver
 from .taxonomy import SUB_NAMES, sic_anchor
 
-app = FastAPI(title="RedFlag Terminal API", version="2.0.0")
+app = FastAPI(title="RedFlag Terminal API", version="3.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 TABLE_INPUTS = ["rev", "cogs", "gp", "sga", "rnd", "ebit", "intexp", "nonop", "pretax", "tax", "ni", "eps", "dil",
@@ -32,11 +34,93 @@ class AnalyzeRequest(BaseModel):
     ticker: str
     tags: dict | None = None
     forceSub: str | None = None
+    thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
+
+LOCK_VERSION = "v3"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+
+
+class SignupRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class PrefsRequest(BaseModel):
+    prefs: dict
+
+
+def _auth_fail(e):
+    raise HTTPException(e.status, e.msg)
+
+
+def _current(request: Request):
+    u = auth.from_header(request.headers.get("authorization"))
+    if not u:
+        raise HTTPException(401, "Please log in.")
+    return u
+
+
+def _app_url(request: Request):
+    if os.environ.get("APP_URL"):
+        return os.environ["APP_URL"]
+    origin = request.headers.get("origin")
+    if origin:
+        return origin
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:8000"
+    proto = request.headers.get("x-forwarded-proto") or ("http" if host.startswith(("localhost", "127.")) else "https")
+    return f"{proto}://{host}"
+
+
+@app.post("/api/v1/auth/signup")
+def signup(req: SignupRequest, request: Request):
+    try:
+        uid, u = auth.signup(req.name, req.email, req.password)
+    except auth.AuthError as e:
+        _auth_fail(e)
+    status = "skipped (not a Gmail address)"
+    if mailer.wants_welcome(u["email"]):
+        subject, text, body = mailer.welcome_content(u["name"], _app_url(request))
+        status = mailer.send(u["email"], subject, text, body)
+        auth.set_welcome(uid, status)
+    return {"token": auth.make_token(uid), "user": u, "welcomeEmail": status}
+
+
+@app.post("/api/v1/auth/login")
+def login(req: LoginRequest):
+    try:
+        uid, u = auth.login(req.email, req.password)
+    except auth.AuthError as e:
+        _auth_fail(e)
+    return {"token": auth.make_token(uid), "user": u}
+
+
+@app.get("/api/v1/auth/me")
+def me(request: Request):
+    return {"user": _current(request)}
+
+
+@app.put("/api/v1/auth/prefs")
+def prefs(req: PrefsRequest, request: Request):
+    u = _current(request)
+    try:
+        return {"user": auth.save_prefs(u["id"], req.prefs)}
+    except auth.AuthError as e:
+        _auth_fail(e)
 
 
 @app.get("/api/v1/health")
 def health():
-    return {"ok": True, "version": "2.0.0", "flags": len(engine.FLAGS), "sources": ["SEC EDGAR XBRL", "SEC filing text", "Yahoo Finance"]}
+    try:
+        store_kind = auth.db().kind
+    except Exception as e:  # database unreachable
+        store_kind = f"unavailable ({type(e).__name__})"
+    return {"ok": True, "version": "3.0.0", "flags": len(engine.FLAGS), "sources": ["SEC EDGAR XBRL", "SEC filing text", "Yahoo Finance"],
+            "accounts": store_kind, "welcomeEmail": "configured" if mailer.configured() else "not configured"}
 
 
 @app.get("/api/v1/search")
@@ -82,14 +166,15 @@ def analyze_get(ticker: str):
 @app.post("/api/v1/analyze")
 def analyze(req: AnalyzeRequest):
     try:
-        return _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub)
+        return _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {})
     except HTTPException:
         raise
     except Exception as e:  # surface a readable reason instead of a bare 500
         raise HTTPException(502, f"Could not analyze {req.ticker.upper()}: {type(e).__name__}: {e}")
 
 
-def _analyze(ticker: str, tag_overrides: dict, force_sub):
+def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
+    thresholds = thresholds or {}
     t0 = time.time()
     ticker, info = _lookup(ticker)
     if not info:
@@ -103,22 +188,26 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub):
     anchor = sic_anchor(sub.get("sic"))
 
     # ---- Step 1: revenue split, locked per 10-K so every user sees the same tags ----
-    locked = store.get_lock(ticker, filing["accessionNumber"])
+    lock_key = filing["accessionNumber"] + ":" + LOCK_VERSION
+    locked = store.get_lock(ticker, lock_key)
     cached = locked is not None
     if not locked:
         probe = Resolver(facts)
         table = {"axis": None, "lines": [], "reportedTotal": None, "note": "XBRL instance not available."}
         inst = sec.xbrl_instance(cik, filing["accessionNumber"], filing["primaryDocument"])
+        extras = {}
         if inst and probe.fy_ends:
-            table = segments.revenue_table(segments.parse_instance(inst), probe.fy_ends[-1])
+            parsed = segments.parse_instance(inst)
+            table = segments.revenue_table(parsed, probe.fy_ends[-1])
+            extras = segments.extras(parsed)
         lines = segments.tag_lines(table["lines"], anchor, info["name"])
         from_table = bool(lines)
         if not lines:
             rv = probe.get("rev", probe.years[-1]) if probe.years else None
             lines = [{"member": None, "name": "Total revenue", "rev": rv.val if rv else 0.0, "op": None, "tag": anchor, "tagger": "sic"}]
         mapping = {"anchorSub": anchor, "revenueLines": lines, "segmentAxis": table["axis"], "segmentNote": table["note"],
-                   "reportedTotal": table["reportedTotal"], "fromTable": from_table}
-        locked = store.save_lock(ticker, filing["accessionNumber"], mapping)
+                   "reportedTotal": table["reportedTotal"], "fromTable": from_table, "extras": extras}
+        locked = store.save_lock(ticker, lock_key, mapping)
     mapping, locked_at = locked
     lines = [dict(l) for l in mapping["revenueLines"]]
     overridden = False
@@ -134,19 +223,64 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub):
     lines_total = sum(l["rev"] for l in lines) if mapping.get("fromTable") else None
     R = Resolver(facts, revenue_lines_total=lines_total)
     if len(R.years) < 2:
-        raise HTTPException(422, f"Not enough annual 10-K history in SEC XBRL for {ticker}.")
+        raise HTTPException(422, f"Not enough filings in SEC XBRL for {ticker} (rule B14).")
     years = R.years[-3:]
+    ex = mapping.get("extras") or {}
+    for k in ("level3", "majorCustPct"):
+        if ex.get(k):
+            R.extra[k] = ex[k]
+    # largest product line ÷ revenue, from the same 10-K revenue table (each fiscal-year column)
+    if mapping.get("fromTable") and len(lines) > 1:
+        ends = sorted({e for l in lines for e in (l.get("hist") or {})})
+        llp = {}
+        for e in ends:
+            vals = [(l.get("hist") or {}).get(e) for l in lines]
+            if all(v is not None for v in vals) and sum(vals):
+                llp[e] = max(vals) / sum(vals)
+        if llp:
+            R.extra["largestLinePct"] = llp
     R.run_checks(years)
 
     # ---- Steps 2–5: selection ----
     sel = engine.select(lines, force_sub)
 
+    # ---- Part E rule 3: each year's own revenue shares (10-K revenue columns) ----
+    year_shares = {}
+    if mapping.get("fromTable"):
+        for y in years:
+            fye = R._last_fye(R.end_of[y]) if y in R.end_of else None
+            if not fye:
+                continue
+            tot, by = 0.0, {}
+            for l in lines:
+                h = l.get("hist") or {}
+                v = next((h[e] for e in h if abs((datetime.fromisoformat(e) - datetime.fromisoformat(fye)).days) <= 10), None)
+                if v is None:
+                    tot = None
+                    break
+                tot += v
+                if l.get("tag"):
+                    by[l["tag"]] = by.get(l["tag"], 0.0) + v
+            if tot:
+                year_shares[y] = {k: v / tot for k, v in by.items()}
+
     # ---- Step 6: run the flags ----
-    need_text = any(f["gate"] for f in sel["flags"])
-    text_results = textflags.run(cik, sub, R.period_ends[-len(years):], years) if need_text else {}
+    readers = {}
+    for f in sel["flags"]:
+        sp = engine.SPEC_OF.get(f["id"])
+        if sp is not None and sp.kind == "text":
+            kind = next((k for w, k in textflags.READERS.items() if w in sp.what), None)
+            if kind:
+                readers[f["id"]] = kind
+    need_text = any(f["gate"] for f in sel["flags"]) or bool(readers)
+    fin = {}
+    for y in years:
+        g = lambda n: (R.get(n, y).val if R.get(n, y) is not None else None)  # noqa: E731
+        fin[y] = {"pretax": g("pretax"), "ebit": g("ebit"), "eq": g("eq")}
+    text_results = textflags.run(cik, sub, R.period_ends[-len(years):], years, readers=readers, fin=fin) if need_text else {}
     C = engine.Calc(R)
-    results = {f["id"]: engine.evaluate(f, C, years, text_results) for f in sel["flags"]}
-    scores = engine.score(sel, results, years)
+    results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"]}
+    scores = engine.score(sel, results, years, year_shares)
 
     # ---- Financial table (every value carries its tag or 'Derived') ----
     table = {}
@@ -164,15 +298,21 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub):
         quote = None
 
     keys = ("id", "name", "sub", "subName", "cat", "catDisplay", "catOrder", "fill", "formula", "inputs",
-            "g", "y", "r", "why", "greenMeans", "gate", "text")
-    flags_out = [{**{k: f[k] for k in keys}, "results": results[f["id"]]["years"]} for f in sel["flags"]]
+            "g", "y", "r", "why", "greenMeans", "gate", "text", "basis", "note")
+    flags_out = []
+    for f in sel["flags"]:
+        o = {**{k: f.get(k) for k in keys}, "results": results[f["id"]]["years"], "custom": results[f["id"]]["custom"]}
+        if o["custom"]:
+            o.update({k: thresholds[f["id"]][k] for k in ("g", "y", "r") if thresholds[f["id"]].get(k)})
+            o["defaults"] = {k: f[k] for k in ("g", "y", "r")}
+        flags_out.append(o)
 
     return {
         "ticker": ticker, "name": sub.get("name") or info["name"], "cik": cik, "sic": sub.get("sic"), "sicName": sub.get("sicDescription"),
         "exchange": (sub.get("exchanges") or [None])[0], "form": filing["form"], "filed": filing["filingDate"],
         "fiscalYearEnd": R.fy_ends[-1] if R.fy_ends else None, "latestPeriodEnd": R.latest_end, "filingUrl": sec.filing_url(cik, filing["accessionNumber"], filing["primaryDocument"]),
         "years": years, "allYears": R.years, "fyEnds": dict(zip(R.years, R.period_ends)),
-        "periods": {y: {"end": e, "label": "TTM to " + datetime.fromisoformat(e).strftime("%b %Y"), "short": datetime.fromisoformat(e).strftime("TTM %b %Y"),
+        "periods": {y: {"end": e, "label": "TTM to " + _dlabel(e), "short": datetime.fromisoformat(e).strftime("TTM %b %Y"),
                         "fiscalYearEnd": any(abs((datetime.fromisoformat(e) - datetime.fromisoformat(f)).days) <= 20 for f in R.fy_ends)}
                     for y, e in zip(R.years, R.period_ends)},
         "latestFilings": _latest_filings(sub),
@@ -183,12 +323,20 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub):
                       "categories": sel["categories"], "notes": sel["notes"]},
         "flags": flags_out, "scores": scores,
         "checks": [c for c in R.checks.values() if c["year"] in years],
+        "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],
+        "yearShares": year_shares,
+        "anchorDate": R.latest_end,
         "table": table, "settings": engine.SET,
         "lock": {"accession": filing["accessionNumber"], "lockedAt": locked_at, "cached": cached},
         "quote": quote, "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "elapsed": round(time.time() - t0, 1),
         "subNames": SUB_NAMES,
         "subInfo": [{"id": x["id"], "name": x["name"], "industry": x["industry"]} for x in engine.LIB["subIndustries"]],
     }
+
+
+def _dlabel(iso):
+    d = datetime.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
 
 
 def _latest_filings(sub):

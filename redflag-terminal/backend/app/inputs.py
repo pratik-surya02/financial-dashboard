@@ -1,4 +1,5 @@
 """INPUT RULES — how every number is obtained (applies to every company; never a rule for one company).
+Implements Part B (periods) and Part C (inputs) of the 'How the AI Uses This' sheet; the sheet wins if they differ.
 
 1.  Standard inputs, not single tags: try the tags in order, take the first one with a value for that period.
     If none has a value, use the fallback formula and mark the value "Derived". Only if that fails is it missing.
@@ -39,6 +40,9 @@ class Input:
     fallback: object = None  # fn(res, y) -> (value, [parts]) or None
     fallback_text: str = ""
     untagged: bool = False  # only available from filing text / notes (no standard XBRL tag)
+    residual: bool = False  # fallback is a residual (rule C3: labelled 'Derived (residual)')
+    fallback2: object = None  # residual fallback tried only when the parts-based fallback fails (rule C3)
+    fallback2_text: str = ""
 
 
 INPUTS = {}
@@ -55,13 +59,17 @@ inp("cogs", "Cost of revenue", "flow", "IS", ["CostOfGoodsAndServicesSold", "Cos
     fallback=lambda r, y: r.combo(y, ["rev", "-gp"]), fallback_text="revenue − gross profit")
 inp("gp", "Gross profit", "flow", "IS", ["GrossProfit"], fallback=lambda r, y: r.combo(y, ["rev", "-cogs"]), fallback_text="revenue − cost of revenue")
 inp("sga", "SG&A", "flow", "IS", ["SellingGeneralAndAdministrativeExpense"],
-    fallback=lambda r, y: r.combo(y, ["sm", "ga"]), fallback_text="selling & marketing + G&A (both required)")
+    fallback=lambda r, y: r.combo(y, ["sm", "ga"]), fallback_text="selling & marketing + G&A",
+    fallback2=lambda r, y: r.combo(y, ["gp", "-rnd?", "-ebit"]), fallback2_text="gross profit − R&D − operating income")
 inp("sm", "Selling & marketing expense", "flow", "IS", ["SellingAndMarketingExpense"])
 inp("ga", "General & administrative expense", "flow", "IS", ["GeneralAndAdministrativeExpense"])
 inp("rnd", "R&D expense", "flow", "IS", ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"])
 inp("ebit", "Operating income", "flow", "IS", ["OperatingIncomeLoss"],
-    fallback=lambda r, y: r.combo(y, ["pretax", "intexp", "-intinc"]), fallback_text="pre-tax income + interest expense − interest income")
-inp("intexp", "Interest expense", "flow", "IS", ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt"])
+    fallback=lambda r, y: r.combo(y, ["pretax", "intexp", "-intinc"]), fallback_text="pre-tax income + interest expense − interest income", residual=True)
+inp("intexp", "Interest expense", "flow", "IS", ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "InterestAndDebtExpense",
+                                                  "InterestExpenseOperating"],
+    fallback=lambda r, y: r.combo(y, ["intPaid"], allow_na=False), fallback_text="cash interest paid (supplemental cash-flow disclosure)")
+inp("intPaid", "Interest paid (cash)", "flow", "CF", ["InterestPaidNet", "InterestPaid"])
 inp("intinc", "Interest income", "flow", "IS", ["InvestmentIncomeInterest", "InterestIncomeOther", "InvestmentIncomeInterestAndDividend"])
 inp("pretax", "Pre-tax income (continuing)", "flow", "IS", [
     "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
@@ -89,7 +97,7 @@ inp("intangFin", "Finite-lived intangibles, net", "instant", "BS", ["FiniteLived
 inp("intangIndef", "Indefinite-lived intangibles", "instant", "BS", ["IndefiniteLivedIntangibleAssetsExcludingGoodwill"])
 inp("ta", "Total assets", "instant", "BS", ["Assets"])
 inp("tl", "Total liabilities", "instant", "BS", ["Liabilities"],
-    fallback=lambda r, y: r.combo(y, ["lse", "-eqTotal", "-tempEq?"]), fallback_text="liabilities & equity − total equity − temporary equity")
+    fallback=lambda r, y: r.combo(y, ["lse", "-eqTotal", "-tempEq?"]), fallback_text="liabilities & equity − total equity − temporary equity", residual=True)
 inp("lse", "Total liabilities & equity", "instant", "BS", ["LiabilitiesAndStockholdersEquity"])
 inp("eq", "Stockholders' equity (parent)", "instant", "BS", ["StockholdersEquity"])
 inp("eqTotal", "Total equity incl. NCI", "instant", "BS", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"])
@@ -121,18 +129,19 @@ inp("cl_contract", "Contract liabilities (deferred revenue), total", "instant", 
 inp("clc", "Contract liabilities, current", "instant", "BS", ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"])
 inp("clnc", "Contract liabilities, non-current", "instant", "BS", ["ContractWithCustomerLiabilityNoncurrent", "DeferredRevenueNoncurrent"])
 inp("contractAssets", "Contract assets", "instant", "BS", ["ContractWithCustomerAssetNetCurrent", "ContractWithCustomerAssetNet"])
-inp("rpo", "Remaining performance obligations", "instant", "BS", ["RevenueRemainingPerformanceObligation"])
-inp("dcl", "Increase in contract liabilities (cash flow)", "flow", "CF", ["IncreaseDecreaseInContractWithCustomerLiability", "IncreaseDecreaseInDeferredRevenue"])
+inp("rpo", "Remaining performance obligations", "instant", "BS", ["RevenueRemainingPerformanceObligation", "RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionAmount"])
+inp("dcl", "Increase in contract liabilities (cash flow)", "flow", "CF", ["IncreaseDecreaseInContractWithCustomerLiability", "IncreaseDecreaseInDeferredRevenue"],
+    fallback=lambda r, y: r.delta("cl_contract", y), fallback_text="change in the contract-liability balance over the twelve months")
 inp("dwcRaw", "Cash used by changes in operating assets & liabilities", "flow", "CF", ["IncreaseDecreaseInOperatingCapital"],
-    fallback=lambda r, y: r.combo(y, ["ni", "da", "sbc", "-cfo"]), fallback_text="net income + D&A + stock pay − operating cash flow")
+    fallback=lambda r, y: r.combo(y, ["ni", "da", "sbc", "-cfo"]), fallback_text="net income + D&A + stock pay − operating cash flow", residual=True)
 inp("sbc", "Share-based compensation", "flow", "CF", ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"])
 inp("buyb", "Share repurchases", "flow", "CF", ["PaymentsForRepurchaseOfCommonStock"])
 inp("div", "Dividends paid", "flow", "CF", ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"])
 inp("acq", "Acquisitions, net of cash", "flow", "CF", ["PaymentsToAcquireBusinessesNetOfCashAcquired"])
 inp("cff", "Net cash from financing", "flow", "CF", ["NetCashProvidedByUsedInFinancingActivities"])
-inp("capsw", "Capitalised software development", "flow", "CF", ["PaymentsToDevelopSoftware", "PaymentsForSoftware"])
+inp("capsw", "Capitalised software development", "flow", "CF", ["PaymentsToDevelopSoftware", "PaymentsForSoftware", "PaymentsToAcquireSoftware"])
 inp("opex", "Total operating expenses", "flow", "IS", ["OperatingExpenses", "CostsAndExpenses"])
-inp("costs", "Total costs and expenses", "flow", "IS", ["CostsAndExpenses"], fallback=lambda r, y: r.combo(y, ["rev", "-ebit"]), fallback_text="revenue − operating income")
+inp("costs", "Total costs and expenses", "flow", "IS", ["CostsAndExpenses"], fallback=lambda r, y: r.combo(y, ["rev", "-ebit"]), fallback_text="revenue − operating income", residual=True)
 inp("restr", "Restructuring charges", "flow", "IS", ["RestructuringCharges", "RestructuringCosts", "RestructuringCostsAndAssetImpairmentCharges"])
 inp("impair", "Asset impairment charges", "flow", "IS", ["AssetImpairmentCharges", "ImpairmentOfLongLivedAssetsHeldForUse"])
 inp("gwImpair", "Goodwill impairment", "flow", "IS", ["GoodwillImpairmentLoss"])
@@ -161,7 +170,8 @@ inp("finRecNet", "Financing receivables (net)", "instant", "BS", ["FinancingRece
 inp("warranty", "Product warranty accrual", "instant", "BS", ["ProductWarrantyAccrual", "ProductWarrantyAccrualCurrent"])
 inp("warrantyIssued", "Warranty provisions (issued)", "flow", "IS", ["ProductWarrantyAccrualWarrantiesIssued"])
 inp("warrantyPre", "Changes in pre-existing warranties", "flow", "IS", ["ProductWarrantyAccrualPreexistingIncreaseDecrease"])
-inp("refundLiab", "Reserve for sales returns and refunds", "instant", "BS", ["ContractWithCustomerRefundLiabilityCurrent", "ContractWithCustomerRefundLiability"])
+inp("refundLiab", "Reserve for sales returns and refunds", "instant", "BS", ["ContractWithCustomerRefundLiabilityCurrent", "ContractWithCustomerRefundLiability",
+                                                                          "ContractWithCustomerRefundLiabilityNoncurrent", "SalesReturnsAndAllowancesGoods"])
 inp("invReserve", "Excess & obsolete inventory reserve", "instant", "BS", ["InventoryValuationReserves"])
 inp("invGross", "Inventory, gross", "instant", "BS", ["InventoryGross"], fallback=lambda r, y: r.combo(y, ["inv", "invReserve"]), fallback_text="inventory, net + reserve")
 inp("guarantees", "Maximum exposure under guarantees", "instant", "BS", ["GuaranteeObligationsMaximumExposure"])
@@ -203,7 +213,16 @@ inp("stdMeasure", "Standardised measure of oil & gas cash flows", "instant", "BS
 inp("accruedCapex", "Capex accrued in payables", "instant", "BS", ["CapitalExpendituresIncurredButNotYetPaid"])
 inp("ogCapex", "Payments for oil & gas properties", "flow", "CF", ["PaymentsToAcquireOilAndGasPropertyAndEquipment"])
 inp("licences", "Indefinite-lived licences and franchises", "instant", "BS", ["IndefiniteLivedLicenseAgreements", "IndefiniteLivedFranchiseRights"])
-inp("contractCost", "Capitalised costs to obtain contracts", "instant", "BS", ["CapitalizedContractCostNet"])
+inp("contractCost", "Capitalised costs to obtain contracts", "instant", "BS", ["CapitalizedContractCostNet", "CapitalizedContractCostNetNoncurrent"])
+inp("contractCostAmort", "Amortisation of capitalised contract costs", "flow", "IS", ["CapitalizedContractCostAmortization"])
+inp("contractCostAdd", "Additions to capitalised costs to obtain contracts", "flow", "IS", ["CapitalizedContractCostAdditions"],
+    fallback=lambda r, y: r.combo_delta(y, "contractCost", ["contractCostAmort"]), fallback_text="change in capitalised contract costs + amortisation")
+inp("cet1", "CET1 capital ratio", "instant", "BS", ["CommonEquityTierOneCapitalRatio", "CommonEquityTierOneCapitalToRiskWeightedAssets"], unit="pure")
+inp("cet1Well", "CET1 well-capitalised minimum", "instant", "BS", ["CommonEquityTierOneCapitalRequiredToBeWellCapitalizedToRiskWeightedAssets",
+                                                                  "CommonEquityTierOneCapitalRatioRequiredToBeWellCapitalized"], unit="pure")
+inp("level3", "Level 3 assets (fair value)", "instant", "BS", [])  # read from the 10-K XBRL instance (fair-value hierarchy axis)
+inp("majorCustPct", "Largest customer, share of revenue", "instant", "IS", [], unit="pure")  # 10-K instance, ASC 280 major customers
+inp("largestLinePct", "Largest product line, share of revenue", "instant", "IS", [], unit="pure")  # 10-K revenue table
 # banks / specialty finance
 inp("nii", "Net interest income", "flow", "IS", ["InterestIncomeExpenseNet", "InterestIncomeExpenseAfterProvisionForLoanLoss"])
 inp("nonIntInc", "Non-interest income", "flow", "IS", ["NoninterestIncome"])
@@ -285,6 +304,35 @@ inp("discOps", "Discontinued operations, net of tax", "flow", "IS", DISC_TAGS)
 inp("profitLoss", "Net income incl. NCI", "flow", "IS", ["ProfitLoss"])
 
 
+# Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
+CORE = {"rev", "ar", "ppe", "ta", "tl", "ltd", "eq", "eqTotal", "dil", "sharesOut", "ni", "cfo", "ca", "cl", "cash", "pretax", "tax", "ebit"}
+# Inputs that every 10-Q carries for companies that report them: never taken from an older 10-K (rule B11 guard).
+QUARTERLY = CORE | {"cogs", "gp", "sga", "rnd", "opex", "costs", "da", "capex", "sbc", "inv", "ap", "accrued", "goodwill", "intang", "sti",
+                    "re", "intexp", "intinc", "nonop", "eps", "cff", "dwcRaw", "lse", "stb", "ltdCur", "ltdNon", "clc", "clnc",
+                    "cl_contract", "buyb", "div", "nii", "nonIntInc", "nonIntExp", "provision", "loans", "allowance", "deposits",
+                    "premEarned", "premRev", "rentRev", "propOpex", "reGross", "reNet"}
+# Rule C7: event items that can genuinely be zero. If one appeared in the last five years, an unreported year counts as 0.
+EVENT = {"restr", "impair", "gwImpair", "acq", "invGains", "vaChg", "contingentChg", "extinguish", "gainBiz", "gainPPE", "integration",
+         "iprdExp", "reImpair", "reGains", "warrantFV", "invWriteDown", "derivNotHedge", "deriv", "contractLoss", "aroRev", "secGains",
+         "buyb", "div", "divCommon", "ncDist", "stockNew", "stockAcq", "sharesIssued", "acqRev", "discOps", "lossAcc", "relParty",
+         "guarantees", "capInt", "eqMethodDist", "fx", "warrantyPre", "capsw", "dcl"}
+# Rule B11 examples (debt maturities, purchase obligations, tax reconciliation, lease schedule, reserves, pension, contingencies …).
+ANNUAL10K = {"debt12", "debt24", "po12", "taxCredits", "vaChg", "stdMeasure", "pensionFunded", "pensionReturn", "guarantees",
+             "lossPossible", "undrawn", "invReserve", "lifoReserve", "aro", "aroRev", "vie", "envReserve", "selfIns", "acqRev",
+             "relParty", "warranty", "warrantyIssued", "warrantyPre", "afs10", "htm10", "decomTrust", "capInt", "trademarks",
+             "licences", "contractCost", "contractCostAmort", "contractCostAdd", "intangGrossFin", "ppeg", "cip", "accruedCapex",
+             "arAllow", "refundLiab", "cet1", "cet1Well", "level3", "rpo", "leaseLiab", "leaseLiabCur", "leaseLiabNon", "leaseCost",
+             "adv", "invFG", "invWIP", "invRM", "dep", "amort", "intangFin", "intangIndef", "convNotes"}
+
+# Period-length windows (rule B3), in days
+ANNUAL_D, QUARTER_D = (350, 380), (84, 98)
+YTD_D = ((84, 98), (175, 200), (266, 290))
+
+
+def _in(d, rng):
+    return rng[0] <= d <= rng[1]
+
+
 class Missing(Exception):
     def __init__(self, name, year, reason="notfound"):
         super().__init__(name)
@@ -301,7 +349,9 @@ class Value:
     filed: str = ""
     end: str = ""
     method: str = ""  # how the period value was built (annual, TTM sum of four quarters, quarter-end balance …)
-    stale: bool = False  # balance taken from an earlier date because none was reported at the period end
+    stale: bool = False  # True when the value is 10-K-only data carried into a quarter-end window (rule B11)
+    tenk: str = ""  # e.g. "FY2025" when rule B11 supplied the value
+    zero: bool = False  # True when rule C7 counted an unreported event item as 0
 
 
 def _yago(d, n=1):
@@ -344,6 +394,8 @@ class Resolver:
         self.disc_ops = self._has_disc_ops()
         self.checks = {}
         self.used_tags = set()
+        self.alerts = {}  # rule C2 tag-chain alerts: (input, year) -> text
+        self.extra = {}  # values read from the 10-K XBRL instance: {input: {period end: value in units}}
 
     # ---------------- raw access ----------------
     def _units(self, concept, unit):
@@ -417,51 +469,58 @@ class Resolver:
         return abs((_d(a) - _d(b)).days) <= tol
 
     def _flow_at(self, concept, unit, end):
-        """TTM value ending at `end` (sum of the last four quarters), with the method used."""
+        """TTM value ending at `end` (rule B4), with the method used. Period lengths follow rule B3."""
         ents = self._entries(concept, unit, "flow")
         if not ents:
             return None
         E = _d(end)
-        # 1) a full fiscal year ends here
+        dur = lambda st, en: (_d(en) - _d(st)).days  # noqa: E731
+        # 1) the end date is a fiscal year-end: TTM = the 10-K annual figure
         for (st, en), e in ents.items():
-            if self._near(en, end) and 350 <= (_d(en) - _d(st)).days <= 380:
+            if self._near(en, end) and _in(dur(st, en), ANNUAL_D):
                 return e["val"], "Fiscal year (10-K)", e, e
-        # 2) latest year-to-date + last fiscal year − prior-year year-to-date
-        fy_prev = [en for (st, en), e in ents.items() if 350 <= (_d(en) - _d(st)).days <= 380 and _d(en) < E - timedelta(days=20)]
+        # 2) latest 10-K annual + current year-to-date − prior-year same year-to-date (both YTDs from the same 10-Q)
+        fy_prev = [en for (st, en) in ents if _in(dur(st, en), ANNUAL_D) and _d(en) < E - timedelta(days=20)]
         if fy_prev:
             F = max(fy_prev)
-            fy = next(e for (st, en), e in ents.items() if en == F and 350 <= (_d(en) - _d(st)).days <= 380)
-            ytd = next((e for (st, en), e in ents.items() if self._near(en, end) and self._near(st, (_d(F) + timedelta(days=1)).isoformat())), None)
+            fy = next(e for (st, en), e in ents.items() if en == F and _in(dur(st, en), ANNUAL_D))
+            fy_start = (_d(F) + timedelta(days=1)).isoformat()
+            ytd = next((e for (st, en), e in ents.items() if self._near(en, end) and self._near(st, fy_start)
+                        and any(_in(dur(st, en), w) for w in YTD_D)), None)
             if ytd:
-                dur = (_d(ytd["end"]) - _d(ytd["start"])).days
+                d0 = dur(ytd["start"], ytd["end"])
                 pend = _yago(E).isoformat()
-                prior = next((e for (st, en), e in ents.items() if self._near(en, pend) and abs((_d(en) - _d(st)).days - dur) <= 10), None)
+                prior = next((e for (st, en), e in ents.items() if self._near(en, pend) and abs(dur(st, en) - d0) <= 10), None)
                 if prior:
-                    return ytd["val"] + fy["val"] - prior["val"], "TTM: latest YTD + last fiscal year − prior-year YTD (sum of last 4 quarters)", ytd, prior
-        # 3) four discrete quarters
+                    return ytd["val"] + fy["val"] - prior["val"], "TTM: latest 10-K annual + current YTD − prior-year YTD (rule B4)", ytd, prior
+        # 3) four discrete quarters (only where every quarter is reported on its own)
         qs = []
         for k in range(4):
             qe = _mago(E, 3 * k).isoformat()
-            q = next((e for (st, en), e in ents.items() if self._near(en, qe, 12) and 80 <= (_d(en) - _d(st)).days <= 100), None)
+            q = next((e for (st, en), e in ents.items() if self._near(en, qe, 12) and _in(dur(st, en), QUARTER_D)), None)
             if q is None:
                 return None
             qs.append(q)
-        return sum(q["val"] for q in qs), "TTM: sum of last 4 quarters (10-Q)", qs[0], qs[-1]
+        return sum(q["val"] for q in qs), "TTM: sum of the four quarters", qs[0], qs[-1]
 
     def quarter_at(self, concept, unit, end):
-        """Discrete three-month value ending at `end` (fiscal Q4 = fiscal year − nine-month YTD)."""
+        """One quarter ending at `end` (rule B6): YTD − previous YTD; Q1 = three-month figure; Q4 = annual − nine months."""
         ents = self._entries(concept, unit, "flow")
-        q = next((e for (st, en), e in ents.items() if self._near(en, end) and 80 <= (_d(en) - _d(st)).days <= 100), None)
+        dur = lambda st, en: (_d(en) - _d(st)).days  # noqa: E731
+        q = next((e for (st, en), e in ents.items() if self._near(en, end) and _in(dur(st, en), QUARTER_D)), None)
         if q:
             return q["val"], q
-        fy = next((e for (st, en), e in ents.items() if self._near(en, end) and 350 <= (_d(en) - _d(st)).days <= 380), None)
-        if fy:
-            nine = next((e for (st, en), e in ents.items() if self._near(st, fy["start"]) and 260 <= (_d(en) - _d(st)).days <= 290), None)
-            if nine:
-                return fy["val"] - nine["val"], fy
+        for long_d, short_d in ((ANNUAL_D, YTD_D[2]), (YTD_D[2], YTD_D[1]), (YTD_D[1], YTD_D[0])):
+            big = next((e for (st, en), e in ents.items() if self._near(en, end) and _in(dur(st, en), long_d)), None)
+            if big:
+                small = next((e for (st, en), e in ents.items() if self._near(st, big["start"]) and _in(dur(st, en), short_d)), None)
+                if small:
+                    return big["val"] - small["val"], big
         return None
 
     def _balance_at(self, concept, unit, end):
+        """Balance on the year's end date, from the filing for that quarter (rule B7). No carrying of older balances here:
+        that is allowed only for 10-K-only inputs under rule B11 (see annual_value)."""
         ents = self._entries(concept, unit, "instant")
         best = None
         for en, e in ents.items():
@@ -470,11 +529,48 @@ class Resolver:
                 best = (diff, e)
         if best:
             return best[1]["val"], "Balance at period end", best[1], False
-        # none reported at this quarter-end (e.g. a note only given in the 10-K): latest earlier balance within a year
-        earlier = [en for en in ents if _d(end) - timedelta(days=370) <= _d(en) < _d(end)]
-        if earlier:
-            e = ents[max(earlier)]
-            return e["val"], f"Latest earlier balance (as of {e['end']}; not reported at this quarter-end)", e, True
+        return None
+
+    # ---------------- rule B11: inputs only published in the 10-K ----------------
+    def _last_fye(self, end):
+        """Most recent fiscal year-end on or before `end`."""
+        prior = [f for f in self.fy_ends if _d(f) <= _d(end) + timedelta(days=5)]
+        return max(prior) if prior else None
+
+    def has_10q(self, name, end):
+        """True if any tag of the input has a 10-Q value ending after the last fiscal year-end and on/before `end`."""
+        spec = INPUTS[name]
+        fye = self._last_fye(end)
+        if fye is None:
+            return True
+        for tag in self.tags_for(name):
+            for e in self._units(tag, spec.unit):
+                if e.get("form", "").startswith("10-Q") and _d(fye) < _d(e["end"]) <= _d(end) + timedelta(days=10):
+                    return True
+        return False
+
+    def annual_value(self, name, year):
+        """Rule B11: the most recent 10-K whose fiscal year-end is on or before the year's end date (a later 10-Q value
+        wins). Used only for inputs this company does not report in its 10-Qs — never for quarterly items."""
+        spec = INPUTS[name]
+        end = self.end_of.get(year)
+        if not end or name in QUARTERLY or self.has_10q(name, end):
+            return None
+        fye = self._last_fye(end)
+        if not fye or (_d(end) - _d(fye)).days > 370:
+            return None
+        fy = "FY" + str(_d(fye).year)
+        for tag in self.tags_for(name):
+            if spec.kind == "flow":
+                ents = self._entries(tag, spec.unit, "flow")
+                e = next((e for (st, en), e in ents.items() if self._near(en, fye) and _in((_d(en) - _d(st)).days, ANNUAL_D)), None)
+            else:
+                ents = self._entries(tag, spec.unit, "instant")
+                e = next((e for en, e in ents.items() if self._near(en, fye)), None)
+            if e:
+                self.used_tags.add(tag)
+                return Value(e["val"] / self._scale(spec), tag, False, [], e.get("form", ""), e.get("filed", ""), e["end"],
+                             f"Includes {fy} 10-K data (not reported in 10-Qs; rule B11)", True, fy)
         return None
 
     def _has_disc_ops(self):
@@ -494,7 +590,24 @@ class Resolver:
     def _scale(self, spec):
         return 1e6 if spec.unit in ("USD", "shares") else 1.0
 
-    # ---------------- rule 1 / 1a: tags in order, then fallback ----------------
+    # ---------------- rules C1 / C3: tags in order, then fallback; B11; C7 ----------------
+    def _shares_at(self, tag, unit, end):
+        """Rule B10: weighted-average shares are never added up. Fiscal year-end → annual figure; otherwise the
+        year-to-date figure in that quarter's 10-Q."""
+        r = self._flow_at(tag, unit, end)
+        if r and r[1] == "Fiscal year (10-K)":
+            return r
+        ents = self._entries(tag, unit, "flow")
+        fye = self._last_fye(end)
+        if fye:
+            fy_start = (_d(fye) + timedelta(days=1)).isoformat()
+            ytd = next((e for (st, en), e in ents.items() if self._near(en, end) and self._near(st, fy_start)
+                        and any(_in((_d(en) - _d(st)).days, w) for w in YTD_D)), None)
+            if ytd:
+                return ytd["val"], "Year-to-date weighted average (10-Q; rule B10)", ytd, ytd
+        q = self.quarter_at(tag, unit, end)
+        return (q[0], "Latest quarter weighted average", q[1], q[1]) if q else None
+
     def get(self, name, year):
         key = ("v", name, year)
         if key in self._cache:
@@ -506,58 +619,95 @@ class Resolver:
             unit = spec.unit
             for tag in self.tags_for(name):
                 if spec.kind == "flow" and unit == "shares":
-                    # weighted-average shares are not additive: use the fiscal-year value, else the latest quarter's
-                    r = self._flow_at(tag, unit, end)
-                    if r and r[1] != "Fiscal year (10-K)":
-                        q = self.quarter_at(tag, unit, end)
-                        r = (q[0], "Latest quarter weighted average", q[1], q[1]) if q else None
-                    if r:
-                        res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], r[1])
+                    r = self._shares_at(tag, unit, end)
                 elif spec.kind == "flow":
                     r = self._flow_at(tag, unit, end)
-                    if r:
-                        res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], r[1])
                 else:
                     r = self._balance_at(tag, unit, end)
-                    if r:
-                        res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], r[1], r[3])
-                if res is not None:
+                if r:
+                    res = Value(r[0] / self._scale(spec), tag, False, [], r[2].get("form", ""), r[2].get("filed", ""), r[2]["end"], r[1])
                     self.used_tags.add(tag)
                     break
-            if res is None:
-                fb = spec.fallback
+            if res is None and name in self.extra:
+                res = self._extra_value(name, end)
+            if res is None:  # rule B11 — reported 10-K figure for an input not carried in 10-Qs
+                res = self.annual_value(name, year)
+            if res is None:  # rule C3 — fallback formula: parts first, residual last
+                fb, txt, resid = spec.fallback, spec.fallback_text, spec.residual
                 if self.disc_ops and name in CONTINUING and CONTINUING[name][1]:
-                    fb = CONTINUING[name][1]
-                if fb is not None:
+                    fb, txt, resid = CONTINUING[name][1], CONTINUING[name][2], False
+                for f, t, rr in ((fb, txt, resid), (spec.fallback2, spec.fallback2_text, True)):
+                    if f is None:
+                        continue
                     try:
-                        out = fb(self, year)
+                        out = f(self, year)
                     except Missing:
                         out = None
                     if out is not None:
                         val, parts = out
-                        res = Value(val, "Derived", True, parts, "", "", end, "Derived: " + (spec.fallback_text or ""))
+                        res = Value(val, "Derived", True, parts, "", "", end, ("Derived (residual): " if rr else "Derived: ") + (t or ""))
+                        break
+            if res is None and name in EVENT and self.appeared_recently(name):  # rule C7
+                res = Value(0.0, "Not reported", False, [], "", "", end, "Not reported this period — counts as 0 (rule C7)", zero=True)
         self._cache[key] = res
         return res
 
+    def _extra_value(self, name, end):
+        vals = self.extra.get(name) or {}
+        spec = INPUTS[name]
+        hit = next((e for e in vals if self._near(e, end)), None)
+        if hit:
+            return Value(vals[hit] / self._scale(spec), "10-K XBRL instance", False, [], "10-K", "", hit, "10-K XBRL instance (dimensional table)")
+        fye = max((e for e in vals if _d(e) <= _d(end) and (_d(end) - _d(e)).days <= 370), default=None)
+        if fye:
+            fy = "FY" + str(_d(fye).year)
+            return Value(vals[fye] / self._scale(spec), "10-K XBRL instance", False, [], "10-K", "", fye,
+                         f"Includes {fy} 10-K data (10-K table; rule B11)", True, fy)
+        return None
+
+    def delta(self, name, year):
+        """Change in a balance over the twelve months (used as a 'Derived' fallback)."""
+        a, b = self.get(name, year), self.get(name, year - 1)
+        if a is None or b is None:
+            return None
+        return a.val - b.val, [name]
+
+    def combo_delta(self, year, bal, adds):
+        d = self.delta(bal, year)
+        if d is None:
+            return None
+        total = d[0]
+        for n in adds:
+            v = self.get(n, year)
+            if v is None:
+                return None
+            total += v.val
+        return total, [bal] + list(adds)
+
     def avg5(self, name, year):
-        """AVG5: average of the five quarter-end balances in the TTM window (period end and the four before it).
-        Falls back to the average of the opening and closing balance when a quarter-end is missing."""
+        """Rule B8: average of the five quarter-end balances (end date and the four before it). One or two missing →
+        average of those found, labelled AVG(n). Fewer than three → None (caller uses AVG2)."""
         spec = INPUTS[name]
         end = self.end_of.get(year)
         if not end:
             return None
         E = _d(end)
+        best = []
         for tag in self.tags_for(name):
             ents = self._entries(tag, spec.unit, "instant")
             vals = []
             for k in range(5):
                 qe = _mago(E, 3 * k).isoformat()
                 hit = next((e for en, e in ents.items() if self._near(en, qe, 12)), None)
-                if hit is None:
-                    break
-                vals.append(hit["val"])
+                if hit is not None:
+                    vals.append(hit["val"])
+            if len(vals) > len(best):
+                best = vals
             if len(vals) == 5:
-                return sum(vals) / 5 / self._scale(spec), "Average of 5 quarter-end balances"
+                break
+        if len(best) >= 3:
+            n = len(best)
+            return sum(best) / n / self._scale(spec), ("AVG5" if n == 5 else f"AVG({n})") + f": average of {n} quarter-end balances"
         return None
 
     def quarter(self, name, year):
@@ -571,10 +721,10 @@ class Resolver:
                 return q[0] / self._scale(spec), q[1]
         return None
 
-    def combo(self, year, terms, allow_na=False):
+    def combo(self, year, terms, allow_na=True):
         """Sum of inputs; '-x' subtracts; 'x?' is optional (0 if absent). Every required part must be found (rule 5).
-        allow_na: a part that has not appeared in any filing for five years counts as zero (it does not exist),
-        as long as at least one part was found — e.g. no non-current deferred revenue, no work-in-process inventory."""
+        Rule C4: a part that has not appeared in any filing for five years counts as zero, as long as at least one
+        part was found — e.g. no non-current deferred revenue, no work-in-process inventory."""
         total, parts, found = 0.0, [], 0
         for t in terms:
             neg, opt = t.startswith("-"), t.endswith("?")
@@ -621,11 +771,19 @@ class Resolver:
         return any(self.appeared_recently(p) for p in _fallback_parts(spec))
         return False
 
-    def missing_reason(self, name):
+    def missing_reason(self, name, year=None):
+        """Rules C2 / C8: 'na' only when the item has not appeared in five years and cannot be a core item."""
         spec = INPUTS[name]
         if spec.untagged:
             return "text"
-        return "notfound" if self.appeared_recently(name) else "na"
+        if not spec.tags:  # read from the 10-K XBRL instance
+            return "notfound"
+        if name in CORE or self.appeared_recently(name):
+            if year is not None and any(self.get(name, y) is not None for y in self.years if y != year):
+                self.alerts[(name, year)] = (f"Tag-chain alert: {spec.label} has a value in another year but none for the period "
+                                             f"ending {self.end_of.get(year, '?')} — check for a changed or company-specific tag.")
+            return "notfound"
+        return "na"
 
     # ---------------- rule 7: checks ----------------
     def run_checks(self, years):

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .formulas import S as SPECS, Spec
-from .inputs import INPUTS, Missing, Resolver
+from .inputs import CORE, INPUTS, Missing, Resolver, Value
 
 LIB = json.loads((Path(__file__).resolve().parent / "data" / "library.json").read_text())
 FLAGS = LIB["flags"]
@@ -19,16 +19,22 @@ for f in FLAGS:
         _rep.setdefault(f["formula"], f["id"])
 SPEC_OF = {f["id"]: SPECS.get(_rep.get(f["formula"], "")) for f in FLAGS}
 
+# Rule C10: the only Grey reasons allowed. Each Grey flag also names the missing input.
 GREY_TEXT = {
-    "na": "Not applicable — item not in the last five years of filings",
+    "na": "Not applicable",
     "notfound": "Not found in filing data",
-    "check": "Data check failed",
+    "text": "Needs filing text",
     "small": "Starting amount too small",
-    "text": "Needs filing text — not automated yet",
-    "nm": "Not meaningful (zero or negative base)",
-    "history": "Not enough history in the filings",
-    "noeval": "No evaluator for this formula",
+    "nm": "Starting amount too small",
+    "check": "Failed data check",
+    "history": "Not enough filings",
+    "noeval": "Needs filing text",
 }
+GREY_WHY = {
+    "na": "the item has not appeared in any filing in the last five years",
+    "nm": "the starting amount is zero or negative",
+}
+TEN_K_BASIS = ("Mixed", "10-K only")
 
 
 # ======================================================================================= calculator ====
@@ -44,7 +50,7 @@ class Calc:
         if val is None:
             if y not in self.r.end_of:
                 raise Missing(name, y, "history")
-            raise Missing(name, y, self.r.missing_reason(name))
+            raise Missing(name, y, self.r.missing_reason(name, y))
         self.used[(name, y)] = val
         return val.val
 
@@ -52,13 +58,23 @@ class Calc:
         return self._get(name, y)
 
     def o(self, name, y):
-        """Optional component inside a total (e.g. dividends next to buybacks): 0 when absent."""
+        """Optional component inside a total (e.g. dividends next to buybacks, short-term borrowings next to long-term
+        debt): 0 when the company does not report it. Core items (rule C2) are never silently zero."""
         try:
             return self._get(name, y)
         except Missing as m:
-            if m.reason == "check":
+            if m.reason in ("check", "history") or name in CORE:
                 raise
             return 0.0
+
+    def p(self, name, y):
+        """Part of a total (rule C4): counts as 0 only if it has not appeared in five years of filings."""
+        try:
+            return self._get(name, y)
+        except Missing as m:
+            if m.reason == "na":
+                return 0.0
+            raise
 
     def need_any(self, y, *names):
         errs = []
@@ -76,17 +92,18 @@ class Calc:
             raise Missing(name, y, "check")
         r = self.r.avg5(name, y)
         if r:
-            from .inputs import Value
-            self.used[(name, y, "avg")] = Value(r[0], "AVG5", False, [], "10-Q / 10-K", "", self.r.end_of.get(y, ""), r[1])
+            self.used[(name, y, "avg")] = Value(r[0], r[1].split(":")[0], False, [], "10-Q / 10-K", "", self.r.end_of.get(y, ""), r[1])
             return r[0]
-        return (self.v(name, y) + self.v(name, y - 1)) / 2
+        a, b = self.v(name, y), self.v(name, y - 1)  # rule B8: fewer than three quarter-ends → AVG2
+        self.used[(name, y, "avg")] = Value((a + b) / 2, "AVG2", False, [], "", "", self.r.end_of.get(y, ""),
+                                            "AVG2: average of the balance on the end date and twelve months earlier")
+        return (a + b) / 2
 
     def q(self, name, y):
         """Revenues (or any flow) of the latest fiscal quarter ending at the period end."""
         r = self.r.quarter(name, y)
         if r is None:
-            raise Missing(name, y, "notfound" if self.r.get(name, y) is not None else self.r.missing_reason(name))
-        from .inputs import Value
+            raise Missing(name, y, "notfound" if self.r.get(name, y) is not None else self.r.missing_reason(name, y))
         self.used[(name, y, "q")] = Value(r[0], "Quarter", False, [], r[1].get("form", ""), r[1].get("filed", ""), r[1]["end"], "Latest fiscal quarter")
         return r[0]
 
@@ -179,8 +196,10 @@ def _ok(val, c):
     return {"≤": val <= n, "≥": val >= n, "<": val < n, ">": val > n}[op]
 
 
-def grade_value(flag, spec, val, C, y):
-    if spec.grade:
+def grade_value(flag, spec, val, C, y, custom=False):
+    """Rule D1: compare with the flag's Green / Yellow / Red limits. Multi-condition flags use their own grader unless
+    the user has set custom thresholds."""
+    if spec.grade and not custom:
         r = spec.grade(val, C, y)
         if r:
             return r
@@ -194,22 +213,73 @@ def grade_value(flag, spec, val, C, y):
     return "R"
 
 
+def _trend_band(flag):
+    """Rule D3 applies to flags whose limits are a single number with one direction. Returns (higher_is_better, width)."""
+    g, r = _cond(flag["g"]), _cond(flag["r"])
+    if not g or not r:
+        return None
+    for t in (flag["g"], flag["r"]):
+        if len(_COND.findall((t or "").replace(",", ""))) != 1 or re.search(r"\bor\b|\band\b|years?", t or "", re.I):
+            return None
+    up = g[0] in ("≥", ">")
+    if up == (r[0] in ("≥", ">")):
+        return None
+    return up, abs(g[1] - r[1])
+
+
+def apply_trend_rule(flag, spec, res, years):
+    """Rule D3: Year 3 Green that moved toward Red in both steps by at least setting 9 × the Yellow band → Yellow."""
+    if spec is None or spec.kind != "calc" or len(years) < 3:
+        return
+    tb = _trend_band(flag)
+    trig = SET.get("trendTrigger", 0.5)
+    if not tb or trig is None or trig >= 99:
+        return
+    up, width = tb
+    vals = [res[y].get("value") for y in years[-3:]]
+    if any(v is None for v in vals) or res[years[-1]]["status"] != "G" or width <= 0:
+        return
+    v1, v2, v3 = vals
+    toward = (lambda a, b: b < a) if up else (lambda a, b: b > a)
+    if toward(v1, v2) and toward(v2, v3) and abs(v3 - v1) >= trig * width:
+        res[years[-1]]["status"] = "Y"
+        res[years[-1]]["trend"] = (f"Moving toward Red: moved {abs(v3 - v1):.2f} toward the Red limit over Year 1 to Year 3 "
+                                    f"(trigger {trig:g} × band {width:g} = {trig * width:.2f}; rule D3)")
+
+
+def _notes(C):
+    """Labels for the period basis actually used: 10-K data carried into a quarter window, derived values, zeros, averages."""
+    tenk = sorted({v.tenk for v in C.used.values() if getattr(v, "tenk", "")})
+    out = []
+    if tenk:
+        out.append("Includes " + ", ".join(tenk) + " 10-K data")
+    if any(v.derived for v in C.used.values()):
+        out.append("Derived" + (" (residual)" if any(v.method.startswith("Derived (residual)") for v in C.used.values()) else ""))
+    if any(getattr(v, "zero", False) for v in C.used.values()):
+        out.append("Unreported event item counted as 0 (rule C7)")
+    for v in C.used.values():
+        if v.tag in ("AVG2",) or v.tag.startswith("AVG("):
+            out.append(v.tag)
+    return list(dict.fromkeys(out))
+
+
 # ======================================================================================= evaluation ====
-def evaluate(flag, C: Calc, years, text_results):
+def evaluate(flag, C: Calc, years, text_results, custom=None):
     spec: Spec = SPEC_OF.get(flag["id"])
-    out = {"years": {}}
+    if custom:
+        flag = {**flag, **{k: custom[k] for k in ("g", "y", "r") if custom.get(k)}}
+    out = {"years": {}, "custom": bool(custom)}
     if spec is None:
         for y in years:
-            out["years"][y] = {"status": "GREY", "reason": "noeval", "detail": GREY_TEXT["noeval"]}
+            out["years"][y] = {"status": "GREY", "reason": "text", "detail": GREY_TEXT["text"]}
         return out
-    if spec.kind == "text":
+    if spec.kind in ("text", "gate"):
+        key = spec.what if spec.kind == "gate" else flag["id"]
+        src = text_results.get(key, {})
         for y in years:
-            out["years"][y] = {"status": "GREY", "reason": "text", "detail": f"{GREY_TEXT['text']}: {spec.what}"}
-        return out
-    if spec.kind == "gate":
-        for y in years:
-            res = text_results.get(spec.what, {}).get(y)
-            out["years"][y] = res or {"status": "GREY", "reason": "text", "detail": "Filing text not read for this year"}
+            res = src.get(y)
+            out["years"][y] = res or {"status": "GREY", "reason": "text", "detail": f"{GREY_TEXT['text']}: {spec.what if spec.kind == 'text' else 'filing text not read for this year'}",
+                                      "input": spec.what if spec.kind == "text" else ""}
         return out
     for y in years:
         C.used = {}
@@ -230,25 +300,25 @@ def evaluate(flag, C: Calc, years, text_results):
                     val = a - b
             if spec.test == "L" and spec.base:
                 C.small_base(spec.base, y)
-            grade = grade_value(flag, spec, val, C, y)
+            grade = grade_value(flag, spec, val, C, y, custom=bool(custom))
             if grade is None:
-                out["years"][y] = {"status": "GREY", "reason": "noeval", "detail": "Threshold could not be read"}
+                out["years"][y] = {"status": "GREY", "reason": "text", "detail": GREY_TEXT["text"] + ": threshold is not numeric"}
                 continue
             out["years"][y] = {"status": grade, "value": val, "unit": spec.unit if spec.test in ("L",) else _change_unit(spec),
-                               "figures": _figures(C)}
+                               "figures": _figures(C), "notes": _notes(C)}
         except Missing as m:
             label = INPUTS[m.name].label if m.name in INPUTS else m.name
-            detail = GREY_TEXT[m.reason]
-            if m.reason in ("notfound", "text"):
-                detail += f": {label}"
-            elif m.reason == "check":
+            detail = GREY_TEXT[m.reason] + f": {label}"
+            if m.reason == "check":
                 c = C.r.check_failed(m.name, m.year)
-                detail += f" — {c['check']}: {c['detail']}" if c else f": {label}"
-            elif m.reason in ("small", "na", "nm"):
-                detail += f" ({label})"
+                if c:
+                    detail += f" — {c['check']}: {c['detail']}"
+            elif m.reason in GREY_WHY:
+                detail += f" ({GREY_WHY[m.reason]})"
             out["years"][y] = {"status": "GREY", "reason": m.reason, "detail": detail, "input": label}
         except ZeroDivisionError:
-            out["years"][y] = {"status": "GREY", "reason": "nm", "detail": GREY_TEXT["nm"]}
+            out["years"][y] = {"status": "GREY", "reason": "nm", "detail": GREY_TEXT["nm"] + " (zero denominator)"}
+    apply_trend_rule(flag, spec, out["years"], years)
     return out
 
 
@@ -263,7 +333,7 @@ def _figures(C):
         label = INPUTS[name].label + {"avg": " (AVG5)", "q": " (latest quarter)"}.get(k[2] if len(k) > 2 else "", "")
         rows.append({"input": label, "key": name, "year": y, "value": v.val, "unit": INPUTS[name].unit, "method": v.method, "stale": v.stale,
                      "tag": v.tag, "derived": v.derived, "parts": [INPUTS[p].label for p in v.parts if p in INPUTS] or v.parts,
-                     "form": v.form, "filed": v.filed, "end": v.end,
+                     "form": v.form, "filed": v.filed, "end": v.end, "tenk": getattr(v, "tenk", ""), "zero": getattr(v, "zero", False),
                      "fallback": INPUTS[name].fallback_text if v.derived else ""})
     return rows
 
@@ -347,34 +417,49 @@ def select(lines, force_sub=None):
 
 
 # ======================================================================================= scoring ====
-def score(selection, results, years):
+def score(selection, results, years, year_shares=None):
+    """Part E. year_shares: {year: {sub: share}} from the 10-K revenue columns (rule 3: each year uses its own shares)."""
     pts = {"G": SET["pointsGreen"], "Y": SET["pointsYellow"], "R": SET["pointsRed"]}
     kept = selection["kept"]
     out = {}
     for y in years:
+        own = (year_shares or {}).get(y) or {}
         per_sub = []
         for k in kept:
             graded = [results[f["id"]]["years"][y]["status"] for f in selection["flags"] if f["sub"] == k["sub"]
                       and results[f["id"]]["years"][y]["status"] in pts]
             sc = sum(pts[g] for g in graded) / len(graded) if graded else None
-            per_sub.append({"sub": k["sub"], "share": k["share"], "graded": len(graded), "score": sc})
+            share = own.get(k["sub"], k["share"]) if len(kept) > 1 else 1.0
+            per_sub.append({"sub": k["sub"], "share": share, "graded": len(graded), "score": sc,
+                            "shareSource": "this year's 10-K revenue split" if k["sub"] in own else "latest 10-K revenue split"})
         tot_share = sum(p["share"] for p in per_sub)
         live = [p for p in per_sub if p["score"] is not None]
         live_share = sum(p["share"] for p in live)
         for p in per_sub:
             p["weight"] = p["share"] / tot_share if tot_share else 0
-        raw = sum(p["share"] / live_share * p["score"] for p in live) if live_share else None
+            p["effWeight"] = (p["share"] / live_share) if (live_share and p["score"] is not None) else 0
+        raw = sum(p["effWeight"] * p["score"] for p in live) if live_share else None
         statuses = [results[f["id"]]["years"][y]["status"] for f in selection["flags"]]
         crit_red = [f["id"] for f in selection["flags"] if f["gate"] and results[f["id"]]["years"][y]["status"] == "R"]
         final = min(raw, SET["criticalCap"]) if (raw is not None and crit_red) else raw
-        graded_n = sum(1 for s in statuses if s in pts)
+        graded_n = sum(1 for s_ in statuses if s_ in pts)
         coverage = graded_n / len(statuses) if statuses else 0
+        low = coverage < SET["lowConfidence"]
         label = None
         if final is not None:
-            label = "Strong" if final >= SET["bandStrong"] else "Watch" if final >= SET["bandWatch"] else "Weak" if final >= SET["bandWeak"] else "Danger"
-        out[y] = {"raw": raw, "final": final, "label": label, "capApplied": bool(crit_red) and raw is not None and raw > SET["criticalCap"],
-                  "criticalRed": crit_red, "coverage": coverage, "lowConfidence": coverage < SET["lowConfidence"],
-                  "graded": graded_n, "selected": len(statuses),
+            band_ = "Strong" if final >= SET["bandStrong"] else "Watch" if final >= SET["bandWatch"] else "Weak" if final >= SET["bandWeak"] else "Danger"
+            label = "Low coverage" if low else band_
+        else:
+            band_ = None
+        grey_reasons = {}
+        for f in selection["flags"]:
+            r_ = results[f["id"]]["years"][y]
+            if r_["status"] == "GREY":
+                key = GREY_TEXT.get(r_.get("reason"), "Needs filing text")
+                grey_reasons[key] = grey_reasons.get(key, 0) + 1
+        out[y] = {"raw": raw, "final": final, "label": label, "band": band_, "capApplied": bool(crit_red) and raw is not None and raw > SET["criticalCap"],
+                  "criticalRed": crit_red, "coverage": coverage, "lowConfidence": low,
+                  "graded": graded_n, "selected": len(statuses), "greyReasons": grey_reasons,
                   "counts": {k: statuses.count(k) for k in ("G", "Y", "R", "GREY")},
                   "subs": per_sub, "reweighted": len(live) < len(per_sub)}
     return out

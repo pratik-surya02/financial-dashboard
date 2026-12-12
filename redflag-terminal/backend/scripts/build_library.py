@@ -26,7 +26,7 @@ def main():
 
     # ---- Flag Library (merged cells are filled down) ----
     ws = wb["Flag Library"]
-    keys = ["industry", "subRaw", "cat", "catName", "applies", "fill", "note", "id", "name", "formula", "inputs", "g", "y", "r", "why", "greenMeans"]
+    keys = ["industry", "subRaw", "cat", "catName", "applies", "fill", "note", "id", "name", "formula", "inputs", "g", "y", "r", "why", "greenMeans", "basis"]
     flags, carry = [], {}
     for row in ws.iter_rows(min_row=2, values_only=True):
         d = {k: clean(v) for k, v in zip(keys, row)}
@@ -46,6 +46,7 @@ def main():
         d["cat"] = int(d["cat"])
         d["gate"] = "[GATE]" in (d["name"] or "")
         d["text"] = "[TEXT]" in ((d["name"] or "") + (d["formula"] or "") + (d["inputs"] or ""))
+        d["basis"] = d.get("basis") or "Quarterly (TTM / BS)"
         flags.append(d)
 
     # ---- Categories per main industry ----
@@ -70,7 +71,7 @@ def main():
     # ---- Score settings (yellow cells) ----
     ws = wb["How the AI Uses This"]
     settings, in_block = {}, False
-    names = {1: "pointsGreen", 2: "pointsYellow", 3: "pointsRed", 4: "criticalCap", 5: "lowConfidence", 6: "bandStrong", 7: "bandWatch", 8: "bandWeak"}
+    names = {1: "pointsGreen", 2: "pointsYellow", 3: "pointsRed", 4: "criticalCap", 5: "lowConfidence", 6: "bandStrong", 7: "bandWatch", 8: "bandWeak", 9: "trendTrigger"}
     for r in ws.iter_rows(values_only=True):
         if r[0] == "Settings the code reads":
             in_block = True
@@ -83,7 +84,7 @@ def main():
     # ---- Text flag rules + public wording ----
     ws = wb["Text Flag Rules"]
     text_rules = [dict(zip(["flag", "where", "extract", "colour", "grey"], [clean(c) for c in r[:5]]))
-                  for r in ws.iter_rows(min_row=4, values_only=True) if r[0] and r[1]]
+                  for r in ws.iter_rows(min_row=3, values_only=True) if r[0] and r[1] and r[0] != "Flag ID"]
     ws = wb["Public Wording"]
     wording = [dict(zip(["area", "rule", "example"], [clean(c) for c in r[:3]])) for r in ws.iter_rows(min_row=4, values_only=True) if r[0] and r[1]]
 

@@ -1,7 +1,8 @@
+/* Formatting and wording helpers (Public Wording sheet: signals, never accusations; Grey = not assessable). */
 (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') ;
-  const num = (v, dp) => Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '');
+  const num = (v, dp) => Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
   function val(v, unit) {
     if (v == null || !isFinite(v)) return '—';
     switch (unit) {
@@ -11,38 +12,43 @@
       case 'pts': return sign(v) + num(v, 1) + ' pts';
       case 'days': return sign(v) + num(v, 1) + ' days';
       case 'bps': return sign(v) + num(v, 0) + ' bps';
-      case 'x': return (v < 0 ? '−' : '') + num(v, 2) + 'x';
-      case 'qtrs': return v >= 99 ? 'Not burning cash' : num(v, 1) + ' qtrs';
-      case 'yrs': return num(v, 1) + ' yrs';
+      case 'x': return (v < 0 ? '−' : '') + num(v, 2) + '×';
+      case 'qtrs': return v >= 99 ? 'Not burning cash' : num(v, 1) + ' quarters';
+      case 'yrs': return num(v, 1) + ' years';
+      case 'count': return num(v, 0) + (v === 1 ? ' event' : ' events');
       default: return (v < 0 ? '−' : '') + num(v, 2);
     }
   }
-  function money(v) {
-    if (v == null || !isFinite(v)) return '—';
-    const a = Math.abs(v), s = v < 0 ? '−' : '';
-    if (a === 0) return '$0';
+  function money(m) { /* input in $ millions */
+    if (m == null || !isFinite(m)) return '—';
+    const a = Math.abs(m), s = m < 0 ? '−' : '';
     if (a >= 1e6) return s + '$' + (a / 1e6).toFixed(2) + 'T';
     if (a >= 1e3) return s + '$' + (a / 1e3).toFixed(1) + 'B';
+    if (a === 0) return '$0';
     return s + '$' + a.toFixed(a < 10 ? 2 : 0) + 'M';
   }
   function input(v, unit) {
     if (v == null) return '—';
-    if (unit === 'shares') return (v).toLocaleString(undefined, { maximumFractionDigits: 0 }) + 'M sh';
+    if (unit === 'shares') return v.toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'M shares';
     if (unit === 'USD/shares') return '$' + v.toFixed(2);
+    if (unit === 'pure') return (v * 100).toFixed(1) + '%';
     return money(v);
   }
   const big = v => { if (v == null || !isFinite(v)) return '—'; const a = Math.abs(v);
     return a >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : a >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M'; };
-  const STATUS = { G: { label: 'GREEN', cls: 'st-g', word: 'Green' }, Y: { label: 'YELLOW', cls: 'st-y', word: 'Yellow' },
-    R: { label: 'RED', cls: 'st-r', word: 'Red' }, GREY: { label: 'GREY', cls: 'st-na', word: 'Grey' } };
-  const GREY_REASON = { na: 'Not applicable', notfound: 'Not found in filing data', check: 'Data check failed', small: 'Starting amount too small',
-    text: 'Needs filing text', nm: 'Not meaningful', history: 'Not enough history', noeval: 'No evaluator' };
-  const SUBCOL = ['#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F59E0B'];
-  const labelColor = l => ({ Strong: 'var(--g)', Watch: 'var(--y)', Weak: '#FB923C', Danger: 'var(--r)' }[l] || 'var(--na)');
-  /* Public wording: model scores are shown by plain name */
-  const publicName = n => n.replace("Earnings-Quality Model Score (Beneish)", "Earnings-quality model score (Beneish M-Score)")
-    .replace("Financial-Distress Model Score (Altman Z'')", "Financial-distress model score (Altman Z'')").replace(' [GATE]', '').replace(' [TEXT]', '');
-  /* Period label: Year 1–3 are trailing-twelve-month periods (Industry Map Step 6) */
-  const pl = y => { const d = window.RF_APP && window.RF_APP.S && window.RF_APP.S.data; const p = d && d.periods && d.periods[y]; return p ? p.short : 'FY' + y; };
-  window.RF_FMT = { pl, esc, val, money, input, big, STATUS, GREY_REASON, SUBCOL, labelColor, publicName };
+  const WORD = { G: 'Green', Y: 'Yellow', R: 'Red', GREY: 'Grey' };
+  const sig = (st, text) => `<span class="sig ${st}"><i aria-hidden="true"></i>${esc(text == null ? WORD[st] : text)}</span>`;
+  const GREY_REASON = { na: 'Not applicable', notfound: 'Not found in filing data', text: 'Needs filing text', small: 'Starting amount too small',
+    nm: 'Starting amount too small', check: 'Failed data check', history: 'Not enough filings', noeval: 'Needs filing text' };
+  const SUBCOL = ['#1D4ED8', '#7C8FB0', '#0E7490', '#A16207', '#6D28D9'];
+  const bandColor = l => ({ Strong: 'var(--g)', Watch: 'var(--y)', Weak: '#C0661B', Danger: 'var(--r)' }[l] || 'var(--slate)');
+  const publicName = n => (n || '').replace(/Earnings-Quality Model Score \(Beneish\)/, 'Earnings-quality model score (Beneish M-Score)')
+    .replace(/Financial-Distress Model Score \(Altman Z''\)/, "Financial-distress model score (Altman Z'')").replace(' [GATE]', '').replace(' [TEXT]', '');
+  const S = () => (window.RF_APP && window.RF_APP.S) || {};
+  const yi = y => { const d = S().data; return d ? d.years.indexOf(y) + 1 : 0; };
+  const pl = y => { const d = S().data; const p = d && d.periods && d.periods[y]; return p ? `Year ${yi(y)}: ${p.label}` : 'Year ' + y; };
+  const ps = y => { const d = S().data; const p = d && d.periods && d.periods[y]; return p ? p.short : String(y); };
+  const date = iso => { if (!iso) return '—'; const d = new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+  const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  window.RF_FMT = { esc, val, money, input, big, sig, WORD, GREY_REASON, SUBCOL, bandColor, publicName, pl, ps, yi, date, initials };
 })();

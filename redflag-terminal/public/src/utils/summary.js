@@ -7,8 +7,8 @@
     const kept = d.selection.kept.map(k => `${k.sub} ${d.subNames[k.sub]} (${(k.share * 100).toFixed(0)}%)`).join(' + ');
     const fmtS = s => s.final == null ? '—' : Math.round(s.final);
     const trend = (s1.final != null && s3.final != null) ? ` Year-1 to Year-3 change: ${s3.final - s1.final >= 0 ? '+' : '−'}${Math.abs(Math.round(s3.final - s1.final))}.` : '';
-    const b1 = `<b>Health score ${fmtS(sc)} (${sc.label || 'not scorable'}) for ${window.RF_FMT.pl(year)}.</b> ${sc.graded} of ${sc.selected} flags graded` +
-      `${sc.lowConfidence ? ' — <b>low confidence</b>' : ''}${sc.capApplied ? `; capped at ${d.settings.criticalCap} because a critical control flag is Red` : ''}. ` +
+    const b1 = `<b>Health score ${fmtS(sc)} (${sc.band || 'not scorable'}) for ${window.RF_FMT.pl(year)}.</b> ${sc.graded} of ${sc.selected} flags graded` +
+      `${sc.lowConfidence ? ' (<b>Low coverage</b>)' : ''}${sc.capApplied ? `; capped at ${d.settings.criticalCap} because a critical control flag is Red` : ''}. ` +
       `Screen built for ${kept}.${trend}`;
     const T = d.table, v = (k, y) => T[k] && T[k].values[y] ? T[k].values[y].value : null;
     let b2 = '<b>Cash conversion:</b> operating cash flow or net income not available.';

@@ -14,6 +14,10 @@ from .taxonomy import SUB_NAMES, humanize, llm_prompt, tag_line
 REV_CONCEPTS = {"Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
                 "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"}
 OP_CONCEPTS = {"OperatingIncomeLoss", "SegmentReportingInformationOperatingIncomeLoss"}
+# Extra facts read from the same 10-K instance (not in companyfacts, which has no dimensions)
+CONC_CONCEPTS = {"ConcentrationRiskPercentage1"}
+FV_CONCEPTS = {"AssetsFairValueDisclosure", "AssetsFairValueDisclosureRecurring", "FairValueAssetsMeasuredOnRecurringBasisAssets"}
+EXTRA_CONCEPTS = CONC_CONCEPTS | FV_CONCEPTS
 SEG_AXIS = "StatementBusinessSegmentsAxis"
 PROD_AXIS = "ProductOrServiceAxis"
 OK_SECOND_DIM = {"ConsolidationItemsAxis": {"OperatingSegmentsMember"}}
@@ -44,7 +48,7 @@ def parse_instance(xml_bytes: bytes):
     facts = []
     for el in root:
         name = _local(el.tag)
-        if name in REV_CONCEPTS or name in OP_CONCEPTS:
+        if name in REV_CONCEPTS or name in OP_CONCEPTS or name in EXTRA_CONCEPTS:
             try:
                 val = float(el.text)
             except (TypeError, ValueError):
@@ -129,7 +133,17 @@ def revenue_table(facts, fy_end: str):
     if not choice:
         return {"axis": None, "lines": [], "reportedTotal": total, "note": note or "No complete segment or product table found in XBRL; profile treated as pure-play on the SIC anchor."}
     axis, rows = choice
-    lines = [{"member": m, "name": humanize(m), "rev": r["rev"] / 1e6, "op": (r["op"] / 1e6) if r["op"] is not None and axis == SEG_AXIS else None}
+    # earlier fiscal-year columns of the same table (Part E rule 3 and data check C11 use each year's own split)
+    hist = {}
+    for name, val, s_, e_, dims in facts:
+        if name not in REV_CONCEPTS or not s_ or not e_ or not 340 <= (date.fromisoformat(e_) - date.fromisoformat(s_)).days <= 380:
+            continue
+        pd = _primary_dim(dims)
+        if pd and pd[0] == axis and pd[1] in rows:
+            h = hist.setdefault(pd[1], {})
+            h[e_] = max(h.get(e_, 0), val / 1e6)
+    lines = [{"member": m, "name": humanize(m), "rev": r["rev"] / 1e6, "op": (r["op"] / 1e6) if r["op"] is not None and axis == SEG_AXIS else None,
+              "hist": hist.get(m, {})}
              for m, r in sorted(rows.items(), key=lambda kv: -kv[1]["rev"])]
     return {"axis": "ASC 280 business segments" if axis == SEG_AXIS else "Disaggregated revenue (product / service)",
             "lines": lines, "reportedTotal": total / 1e6 if total else sum(l["rev"] for l in lines), "note": note}
@@ -161,3 +175,40 @@ def _llm_tags(lines, anchor, company, key):
         text = json.loads(r.read())["content"][0]["text"]
     tags = json.loads(text[text.find("{"): text.rfind("}") + 1])["tags"]
     return tags if len(tags) == len(lines) else None
+
+
+def extras(facts):
+    """Level 3 assets and major-customer concentration from the 10-K instance, keyed by period end.
+    Returns {"level3": {end: USD}, "majorCustPct": {end: fraction}, "fvEnds": [...], "ready": True}."""
+    level3, fv_ends, conc, cust_rev, totals = {}, set(), {}, {}, {}
+    for name, val, s_, e_, dims in facts:
+        axes = dict(dims)
+        if name in FV_CONCEPTS and not s_:
+            lvl = axes.get("FairValueByFairValueHierarchyLevelAxis", "")
+            other = [a for a in axes if a not in ("FairValueByFairValueHierarchyLevelAxis", "FairValueByMeasurementFrequencyAxis")]
+            if other:
+                continue
+            if lvl:
+                fv_ends.add(e_)
+            if lvl.endswith("FairValueInputsLevel3Member"):
+                level3[e_] = max(level3.get(e_, 0.0), val)
+        annual = s_ and e_ and 340 <= (date.fromisoformat(e_) - date.fromisoformat(s_)).days <= 380
+        if not annual:
+            continue
+        if name in REV_CONCEPTS and not dims:
+            totals[e_] = max(totals.get(e_, 0.0), val)
+        cust = any(a.endswith("MajorCustomersAxis") or (a == "ConcentrationRiskByTypeAxis" and "Customer" in m) for a, m in dims)
+        bench = axes.get("ConcentrationRiskByBenchmarkAxis", "")
+        if name in CONC_CONCEPTS and cust and re.search(r"Revenue|Sales", bench):
+            conc[e_] = max(conc.get(e_, 0.0), val if val <= 1 else val / 100)
+        elif name in REV_CONCEPTS and any(a.endswith("MajorCustomersAxis") for a, _ in dims) and len(dims) == 1:
+            cust_rev[e_] = max(cust_rev.get(e_, 0.0), val)
+    for e_, v in cust_rev.items():
+        if totals.get(e_):
+            conc[e_] = max(conc.get(e_, 0.0), v / totals[e_])
+    for e_ in fv_ends:
+        level3.setdefault(e_, 0.0)  # a fair-value hierarchy table with no Level 3 column means none held
+    rev_ends = sorted(totals)
+    for e_ in rev_ends:
+        conc.setdefault(e_, 0.0)  # ASC 280 requires disclosure of any customer ≥ 10% of revenue: none disclosed → none
+    return {"level3": level3, "majorCustPct": conc, "ready": True}
