@@ -18,6 +18,8 @@ Note 6. Property and Equipment
 Effective January 1, 2026, we changed the estimated useful lives of our servers from four to six years, which reduced depreciation expense by $240 million.
 Leasing activity
 Occupied percentage | 91.2% | 94.0%
+Note 12. Commitments
+Purchase obligations due within one year were $120 million at December 31, 2025.
 """
 SUB = {"filings": {"recent": {
     "form": ["10-K", "8-K", "8-K"], "filingDate": ["2026-02-10", "2026-05-01", "2025-08-01"], "reportDate": ["2025-12-31", "", ""],
@@ -36,6 +38,9 @@ def fake_claude(prompt, key, max_tokens=4000, system=None):
          "quote": "The Company received a consent order from the FTC and paid a fine of $900 million", "summary": "Invented."},
         {"id": "S6.1-12-2", "found": False},
         {"id": "S7.1-03-1", "found": False},
+    ], "inputs": [
+        {"key": "po12", "found": True, "value": 120, "doc": "D1", "quote": "Purchase obligations due within one year were $120 million at December 31, 2025."},
+        {"key": "lossPossible", "found": True, "value": 999, "doc": "D1", "quote": "The reasonably possible loss is $999 million."},
     ]}
 
 
@@ -61,6 +66,12 @@ def main():
     # 4) the risk-factor hypothetical is never sent; the 8-K list is built with item labels
     assert "We may receive subpoenas" not in calls[0]
     assert events[2026][0]["labels"] == ["Officer / director change"], events
+    # 6) rule C9 inputs read in the same call: real quote kept, invented quote dropped
+    _, _, _, got = textai.read("320193", "TESTIN", SUB, [2026], ["2026-03-31"], flags, specs, engine.LIB["textRules"],
+                               {2026: {"Pre-tax income": 6000.0}}, grade, needs={2026: ["po12", "lossPossible"]},
+                               labels={"po12": ("Purchase obligations due in 12 months", "instant"), "lossPossible": ("Reasonably possible loss", "instant")},
+                               where={}, with_inputs=True)
+    assert got.get(("po12", 2026), {}).get("val") == 120 and ("lossPossible", 2026) not in got, got
     # 5) second run uses the cache (no new Claude call)
     n = len(calls)
     textai.read("320193", "TEST", SUB, [2026], ["2026-03-31"], flags, specs, engine.LIB["textRules"], {2026: {"Pre-tax income": 6000.0}}, grade)

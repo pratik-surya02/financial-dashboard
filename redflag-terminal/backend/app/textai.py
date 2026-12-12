@@ -254,9 +254,13 @@ def quote_ok(quote, docs_text):
 
 
 # ---------------------------------------------------------------------------------------------- entry point ----
-def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, grade, deadline_s=200):
-    """flags: selected [TEXT] flags. specs: {flag id: spec}. fin: {year: {label: $M}}. grade(flag, value) → G/Y/R or None.
-    Returns ({flag id: {year: result}}, {year: [8-K events]}, status text)."""
+def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, grade, deadline_s=200, needs=None, labels=None, where=None,
+         with_inputs=False):
+    """flags: selected [TEXT] flags. specs: {flag id: spec}. fin: {year: {label: $M}}.
+    needs/labels/where: untagged numeric inputs to read in the SAME call (rule C9) — one AI call per year keeps free-tier
+    rate limits. Returns ({flag id: {year: result}}, {year: [8-K events]}, status text[, {(input, year): value}])."""
+    needs, labels, where = needs or {}, labels or {}, where or {}
+    got_inputs = {}
     prov, key, model = provider()
     t0 = time.time()
     filings = filings_list(sub)
@@ -264,8 +268,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
     rules_by_id = {i: r for r in text_rules for i in r.get("ids", [])}
     windows = {y: window_filings(filings, e) for y, e in zip(years, period_ends)}
     events = {y: events_8k(w[2], cik) for y, w in windows.items()}
-    if not key or not flags:
-        return {}, events, "AI reader off (no ANTHROPIC_API_KEY or GEMINI_API_KEY set)" if not key else "no text flags selected"
+    if not key or not (flags or any(needs.values())):
+        msg = "AI reader off (no ANTHROPIC_API_KEY or GEMINI_API_KEY set)" if not key else "no text flags selected"
+        return ({}, events, msg, {}) if with_inputs else ({}, events, msg)
 
     need_991 = any("Non-GAAP" in (rule_of(f["id"], rules_by_id) or {}).get("flag", "") or _rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
     all_jobs, texts = gather(cik, sub, years, period_ends, need_991)
@@ -280,7 +285,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                              "chunks": _chunks(t)})
         if not docs:
             return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": "Needs filing text: no 10-K, 10-Q or 8-K could be read for this window."} for f in flags}
-        sig = hashlib.sha1(json.dumps([VERSION, model, [d["label"] for d in docs], sorted((f["id"], f["g"], f["y"], f["r"]) for f in flags)]).encode()).hexdigest()
+        in_keys = needs.get(y) or []
+        sig = hashlib.sha1(json.dumps([VERSION, model, [d["label"] for d in docs], sorted((f["id"], f["g"], f["y"], f["r"]) for f in flags),
+                                       sorted(in_keys)]).encode()).hexdigest()
         cpath = CACHE / f"{ticker}_{y}_{sig}.json"
         packs, prompt_parts = {}, []
         for f in flags:
@@ -294,20 +301,43 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 "green": f["g"], "yellow": f["y"], "red": f["r"],
                 "rule": ({"where": rule["where"], "extract": rule["extract"], "when_grey": rule.get("grey", "")} if rule else None),
                 "passages": [{"doc": p["doc"], "text": p["text"]} for p in ps]}, ensure_ascii=False))
+        in_packs, in_parts = {}, []
+        end = period_ends[years.index(y)]
+        for k in in_keys:
+            lab, kind = labels[k]
+            ps = retrieve(docs, {"name": lab, "inputs": where.get(k, ""), "formula": ""}, lab, {"extract": where.get(k, "")}, k=4, budget=5000)
+            in_packs[k] = ps
+            in_parts.append(json.dumps({"key": k, "input": lab, "type": "twelve-month flow" if kind == "flow" else f"balance on {end}",
+                                        "where": where.get(k, ""), "passages": ps}, ensure_ascii=False))
         if cpath.exists():
             ans = json.loads(cpath.read_text())
         else:
             if time.time() - t0 > deadline_s:
                 return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": "Needs filing text: reading did not finish in time. Re-run to complete it."} for f in flags}
-            head = (f"Window: twelve months ending {period_ends[years.index(y)]}.\nDocuments: " + "; ".join(f"{d['id']} = {d['label']}" for d in docs)
+            head = (f"Window: twelve months ending {end}.\nDocuments: " + "; ".join(f"{d['id']} = {d['label']}" for d in docs)
                     + f"\nCompany figures for this window ($ millions, from XBRL): {json.dumps(fin.get(y, {}))}\n\nFlags:\n")
+            body = head + ("\n".join(prompt_parts) if prompt_parts else "(none)")
+            if in_parts:
+                body += "\n\nInputs (Part 2):\n" + "\n".join(in_parts)
             try:
-                ans = _ask(prov, head + "\n".join(prompt_parts), key, model)
+                ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if in_parts else ""))
                 cpath.write_text(json.dumps(ans))
             except Exception as e:
                 return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({type(e).__name__}). Re-run to try again."} for f in flags}
         by_id = {a.get("id"): a for a in ans.get("flags", []) if isinstance(a, dict)}
         docmap = {d["id"]: d for d in docs}
+        scale = max([abs(v) for v in (fin.get(y) or {}).values() if isinstance(v, (int, float))] or [0])
+        for a in ans.get("inputs", []) or []:
+            k = a.get("key") if isinstance(a, dict) else None
+            if k not in in_packs or not a.get("found") or not isinstance(a.get("value"), (int, float)):
+                continue
+            if not quote_ok(a.get("quote", ""), _norm(" \n ".join(p["text"] for p in in_packs[k]))):
+                continue
+            v = float(a["value"])
+            if scale and abs(v) > 5 * scale:  # rule T4 sanity check
+                continue
+            d = docmap.get(a.get("doc")) or (docmap.get(in_packs[k][0]["doc"]) if in_packs[k] else None)
+            got_inputs[(k, y)] = {"val": v, "quote": a["quote"], "src": d["src"] if d else None, "annual": bool(a.get("annual")), "asOf": a.get("as_of")}
         res = {}
         for f in flags:
             a = by_id.get(f["id"]) or {}
@@ -350,7 +380,8 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():
                 out.setdefault(fid, {})[y] = r
-    return out, events, f"AI reader on ({model})"
+    status = f"AI reader on ({model})"
+    return (out, events, status, got_inputs) if with_inputs else (out, events, status)
 
 
 def _tcond(t):

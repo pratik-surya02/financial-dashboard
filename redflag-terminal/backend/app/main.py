@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import json
 import os
 
 from .inputs import CORE, READ_BEFORE_ZERO, Value
@@ -165,10 +166,44 @@ def analyze_get(ticker: str):
     return analyze(AnalyzeRequest(ticker=ticker))
 
 
+LAST = sec.CACHE_DIR / "last"
+LAST.mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/api/v1/last/{ticker}")
+def last_report(ticker: str, part: str = "summary"):
+    """The last finished report for a ticker on this server (no new SEC or AI calls). part=summary (default) or full."""
+    pth = LAST / f"{ticker.strip().upper()}.json"
+    if not pth.exists():
+        raise HTTPException(404, f"No finished report for {ticker.upper()} on this server yet. Open it in the dashboard first.")
+    d = json.loads(pth.read_text())
+    if part == "full":
+        return d
+    ys = [str(y) for y in d["years"]]
+    return {"ticker": d["ticker"], "generated": d["generated"], "elapsed": d.get("elapsed"), "periods": d["periods"],
+            "textReader": d.get("textReader"), "textInputs": d.get("textInputs"),
+            "scores": {y: {k: d["scores"][y][k] for k in ("final", "label", "coverage", "counts", "greyReasons")} for y in ys},
+            "events8k": {y: len(v) for y, v in (d.get("events8k") or {}).items()},
+            "grey": [{"id": f["id"], "name": f["name"], "kind": f.get("kind"), "detail": f["results"][ys[-1]].get("detail")}
+                     for f in d["flags"] if f["results"][ys[-1]]["status"] == "GREY"],
+            "notApplicable": [{"id": f["id"], "name": f["name"]} for f in d["flags"] if f["results"][ys[-1]]["status"] == "NA"],
+            "aiRead": [{"id": f["id"], "name": f["name"], "status": f["results"][ys[-1]]["status"], "quote": (f["results"][ys[-1]].get("quote") or "")[:160]}
+                       for f in d["flags"] if f["results"][ys[-1]].get("ai")],
+            "c9": [{"id": f["id"], "figure": g["input"], "method": g["method"][:200]} for f in d["flags"] for g in (f["results"][ys[-1]].get("figures") or [])
+                   if (g.get("method") or "").startswith("Read from filing text")],
+            "checks": [c for c in d.get("checks", []) if not c.get("ok")]}
+
+
 @app.post("/api/v1/analyze")
 def analyze(req: AnalyzeRequest):
     try:
-        return _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {})
+        out = _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {})
+        try:
+            if not req.tags and not req.forceSub and not req.thresholds:
+                (LAST / f"{out['ticker']}.json").write_text(json.dumps(out, default=str))
+        except Exception:
+            pass
+        return out
     except HTTPException:
         raise
     except Exception as e:  # surface a readable reason instead of a bare 500
@@ -288,14 +323,33 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         text_results = textflags.run(cik, sub, pe, years, readers=readers, fin=fin) if need_text else {}
     except Exception as e:  # filing text unreadable: gate flags go Grey, the numeric report still loads
         text_results = {"_error": str(type(e).__name__)}
-    # AI reader for every selected [TEXT] flag (10-K, latest 10-Q and 8-Ks of each window); rule readers are the fallback
+    # ---- First pass: every calculated and gate flag (they do not depend on the AI reader) ----
     text_flags = [f for f in sel["flags"] if engine.SPEC_OF.get(f["id"]) is not None and engine.SPEC_OF[f["id"]].kind == "text"]
-    ai_status, events = "AI reader off", {}
+    text_ids = {f["id"] for f in text_flags}
+    C = engine.Calc(R)
+    results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"] if f["id"] not in text_ids}
+
+    # ---- Rule C9 inputs to read: untagged numeric inputs that left a calculated flag Grey ----
+    needs = {}
+    for fid, res_ in results.items():
+        for y in years:
+            r_ = res_["years"][y]
+            k = r_.get("inputKey")
+            if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and k in engine.INPUTS and k not in CORE:
+                needs.setdefault(y, [])
+                if k not in needs[y] and len(needs[y]) < 30:
+                    needs[y].append(k)
+    labels = {k: (engine.INPUTS[k].label, engine.INPUTS[k].kind) for ks in needs.values() for k in ks}
+    where = {k: READ_BEFORE_ZERO.get(k, "") or engine.INPUTS[k].scope for k in labels}
+
+    # ---- AI reader: [TEXT] flags and C9 inputs together, one call per year (10-K, latest 10-Q, 8-Ks of each window) ----
+    ai_status, events, c9_status, got = "AI reader off", {}, "off", {}
     try:
-        ai, events, ai_status = textai.read(cik, ticker, sub, years, pe, [{**f, **(thresholds.get(f["id"]) or {})} for f in text_flags],
-                                            {f["id"]: engine.SPEC_OF[f["id"]] for f in text_flags}, engine.LIB.get("textRules", []), fin_ai,
-                                            lambda fl, v: engine.grade_value(fl, engine.Spec(kind="calc"), v, None, 0, custom=True),
-                                            deadline_s=max(30, 230 - (time.time() - t0)))
+        ai, events, ai_status, got = textai.read(
+            cik, ticker, sub, years, pe, [{**f, **(thresholds.get(f["id"]) or {})} for f in text_flags],
+            {f["id"]: engine.SPEC_OF[f["id"]] for f in text_flags}, engine.LIB.get("textRules", []), fin_ai,
+            lambda fl, v: engine.grade_value(fl, engine.Spec(kind="calc"), v, None, 0, custom=True),
+            deadline_s=max(30, 230 - (time.time() - t0)), needs=needs, labels=labels, where=where, with_inputs=True)
         for fid, by_year in ai.items():
             cur = text_results.setdefault(fid, {})
             for y, r in by_year.items():
@@ -310,38 +364,22 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
                 if r is None or (r.get("status") == "GREY" and "not automated" not in r.get("detail", "")):
                     text_results.setdefault(f["id"], {})[y] = r or {"status": "GREY", "reason": "text",
                         "detail": "Needs filing text: add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
-    C = engine.Calc(R)
-    results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"]}
 
-    # ---- Rule C9: numeric inputs that are not tagged in XBRL are read from the filing text, then the flag is recalculated ----
-    c9_status = "off"
-    needs = {}
-    for f in sel["flags"]:
-        for y in years:
-            r_ = results[f["id"]]["years"][y]
-            k = r_.get("inputKey")
-            if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and k in engine.INPUTS and k not in CORE:
-                needs.setdefault(y, [])
-                if k not in needs[y] and len(needs[y]) < 30:
-                    needs[y].append(k)
-    if needs and textai.provider()[0] and time.time() - t0 < 200:
-        try:
-            labels = {k: (engine.INPUTS[k].label, engine.INPUTS[k].kind) for ks in needs.values() for k in ks}
-            where = {k: READ_BEFORE_ZERO.get(k, "") or engine.INPUTS[k].scope for k in labels}
-            got = textai.read_inputs(cik, ticker, sub, years, pe, needs, labels, where, fin_ai, deadline_s=max(20, 240 - (time.time() - t0)))
-            for (k, y), g in got.items():
-                spec_in = engine.INPUTS[k]
-                R.text_values[(k, y)] = Value(g["val"] / 1.0, "Filing text", False, [], (g.get("src") or {}).get("form", ""), (g.get("src") or {}).get("filed", ""),
-                                              g.get("asOf") or R.end_of.get(y, ""), f"Read from filing text (rule C9): “{g['quote']}”" + (" (fiscal-year figure)" if g.get("annual") else ""))
-            if got:
-                for k in [k for k in R._cache if k and k[0] == "v"]:
-                    del R._cache[k]
-                for f in sel["flags"]:
-                    if any(results[f["id"]]["years"][y]["status"] == "GREY" for y in years):
-                        results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
-            c9_status = f"read {len(got)} of {sum(len(v) for v in needs.values())} untagged inputs from filing text"
-        except Exception as e:
-            c9_status = f"text-input reader failed ({type(e).__name__})"
+    # ---- Rule C9: inject the values read from text, recalculate the flags that were Grey ----
+    if got:
+        for (k, y), g in got.items():
+            R.text_values[(k, y)] = Value(g["val"], "Filing text", False, [], (g.get("src") or {}).get("form", ""), (g.get("src") or {}).get("filed", ""),
+                                          g.get("asOf") or R.end_of.get(y, ""), f"Read from filing text (rule C9): “{g['quote']}”" + (" (fiscal-year figure)" if g.get("annual") else ""))
+        for k in [k for k in R._cache if k and k[0] == "v"]:
+            del R._cache[k]
+        for fid in list(results):
+            if any(results[fid]["years"][y]["status"] == "GREY" for y in years):
+                f = next(x for x in sel["flags"] if x["id"] == fid)
+                results[fid] = engine.evaluate(f, C, years, text_results, thresholds.get(fid))
+    if needs:
+        c9_status = f"read {len(got)} of {sum(len(v) for v in needs.values())} untagged inputs from filing text" if textai.provider()[0] else "off"
+    for f in text_flags:
+        results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
     scores = engine.score(sel, results, years, year_shares)
 
     # ---- Financial table (every value carries its tag or 'Derived') ----
