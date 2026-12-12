@@ -20,10 +20,14 @@ class Spec:
     kind: str = "calc"  # calc | text | gate
     what: str = ""  # text inputs needed / gate kind
     inputs: tuple = ()  # inputs shown for text flags
+    fb: object = None  # rule C15: Flag Library column R fallback, used only when an input of the main formula is not published
+    fb_unit: str = ""
+    fb_limits: tuple = ()  # (green, yellow, red) of the fallback when column R states its own limits
+    fb_text: str = ""
 
 
-def E(f, unit, test="L", base=(), grade=None):
-    return Spec(f=f, unit=unit, test=test, base=tuple(base), grade=grade)
+def E(f, unit, test="L", base=(), grade=None, fb=None, fb_unit="", fb_limits=(), fb_text=""):
+    return Spec(f=f, unit=unit, test=test, base=tuple(base), grade=grade, fb=fb, fb_unit=fb_unit, fb_limits=tuple(fb_limits), fb_text=fb_text)
 
 
 def TX(what):
@@ -42,8 +46,23 @@ def tax_rate(C, y):
     return C.v("tax", y) / pt * 100
 
 
+# Limits of the flag being graded right now, set by engine.grade_value: (green cond, yellow cond, red cond) parsed from
+# that flag's own row (or the user's custom thresholds). Custom graders keep only their extra conditions in code.
+CUR = {"limits": None}
+
+
 def band(v, g, y):
-    """Generic custom banding helper: g and y are predicates."""
+    """Banding helper. Uses the flag row's own numeric limits when they parse (Red first, then Green, else Yellow:
+    rule R9); the predicates are only a fallback for limits written in words."""
+    lim = CUR.get("limits")
+    if lim and lim[0] and lim[1]:
+        from .engine import _ok  # noqa: PLC0415
+        gc, yc, rc = lim
+        if rc and _ok(v, rc):
+            return "R"
+        if _ok(v, gc):
+            return "G"
+        return "Y" if _ok(v, yc) or not rc else "R"
     return "G" if g(v) else ("Y" if y(v) else "R")
 
 
@@ -75,6 +94,69 @@ def g_spend_cut(item, slowed_needed):
             return "R"
         return "Y" if rev_g > 0 or val > -10 else "Y"
     return g
+
+
+def g_rnd_shift(val, C, y):
+    """R&D Shift into Capital Spending. a = change in R&D ÷ revenue (pp); b = change in (capex + intangibles) ÷ revenue (pp)."""
+    b = C.capint_ratio(y) - C.capint_ratio(y - 1)
+    if val < -2.0 and b > 2.0:
+        return "R"
+    if val >= -1.0 or b <= 0:
+        return "G"
+    return "Y"
+
+
+def g_margin_inventory(val, C, y):
+    """Margin Up While Inventory Builds. val = change in inventory days; gross-margin change in pp."""
+    gm = (C.v("gp", y) / C.v("rev", y) - C.v("gp", y - 1) / C.v("rev", y - 1)) * 100
+    if val > 15 and gm > 1.0:
+        return "R"
+    if val <= 7 or gm <= 0:
+        return "G"
+    return "Y"
+
+
+def g_accrued_release(val, C, y):
+    """Accrued Liabilities Release. val = relative change (%) in accrued ÷ total costs; read with the operating-margin change."""
+    om = (C.v("ebit", y) / C.v("rev", y) - C.v("ebit", y - 1) / C.v("rev", y - 1)) * 100
+    if val < -15 and om >= 1.0:
+        return "R"
+    if val >= -5 or om <= 0:
+        return "G"
+    return "Y"
+
+
+def g_debt_ocf(val, C, y):
+    """Debt to Operating Cash Flow: no debt = nothing to repay (rule C18); debt with operating cash flow ≤ 0 cannot be repaid from it."""
+    if C.debt(y) == 0:
+        return "G"
+    if C.v("cfo", y) <= 0:
+        return "R"
+    return None
+
+
+def g_leverage(val, C, y):
+    if C.v("eq", y) <= 0:
+        return "R"
+    return None
+
+
+def g_allowance(val, C, y):
+    """Credit-Loss Allowance Cover. val = relative change (%) in allowance ÷ gross receivables, read with the past-due share
+    (when disclosed) and receivable days."""
+    days = lambda k: C.v("ar", k) / C.v("rev", k) * 365  # noqa: E731
+    d_days = days(y) - days(y - 1)
+    try:
+        pd = lambda k: C.v("pastDue", k) / (C.v("ar", k) + C.v("arAllow", k))  # noqa: E731
+        d_pd = pd(y) - pd(y - 1)
+    except Exception:
+        d_pd = None
+    worse = (d_pd is not None and d_pd >= 0) or d_days >= 0
+    if val < -15 and worse:
+        return "R"
+    if val >= -5 or (d_pd is not None and d_pd < 0 and d_days < 0):
+        return "G"
+    return "Y"
 
 
 def g_buyback(val, C, y):
@@ -320,10 +402,10 @@ S = {
     "S1.1-02-1": E(lambda C, y: C.v("dcl", y) / C.v("cfo", y) * 100, "%", grade=g_deferred_prop),
     "S1.1-02-2": E(lambda C, y: C.v("cfo", y) / C.v("ni", y) if C.v("ni", y) > 0 else C.v("cfo", y) / C.v("rev", y), "x", grade=g_cfo_ni),
     "S1.1-02-3": E(lambda C, y: (C.v("cfo", y) - C.v("capex", y) - C.v("sbc", y)) / C.v("rev", y) * 100, "%"),
-    "S1.1-04-1": E(lambda C, y: C.v("capsw", y) / (C.v("rnd", y) + C.v("capsw", y)) * 100, "%"),
+    "S1.1-04-1": E(lambda C, y: (C.v("rnd", y) / C.v("rev", y) - C.v("rnd", y - 1) / C.v("rev", y - 1)) * 100, "pp", grade=g_rnd_shift),
     "S1.1-04-2": TX("Effect of a change in estimated useful lives (PP&E note)"),
     "S1.1-04-3": E(lambda C, y: C.v("dep", y) / C.avg("ppeg", y) * 100, "%", "REL", base=["dep"]),
-    "S1.1-05-1": E(lambda C, y: C.v("contractCostAdd", y) / C.v("sm", y) * 100, "%"),
+    "S1.1-05-1": E(lambda C, y: C.oa_growth(y) - C.pc("rev", y), "pts"),
     "S1.1-05-2": E(lambda C, y: (C.o("goodwill", y) + C.o("intang", y), C.need_any(y, "goodwill", "intang"))[0] / C.v("ta", y) * 100, "%"),
     "S1.1-05-3": E(lambda C, y: abs(C.v("contingentChg", y)) / abs(C.v("ebit", y)) * 100, "%"),
     "S1.1-06-1": TX("Adjusted operating income from the earnings release (8-K Exhibit 99.1)"),
@@ -338,11 +420,11 @@ S = {
     "S1.1-09-1": E(lambda C, y: C.v("convNotes", y) / (C.v("cash", y) + C.o("sti", y)), "x"),
     "S1.1-09-2": E(lambda C, y: (C.v("cash", y) + C.o("sti", y)) / (abs(C.v("cfo", y)) / 4) if C.v("cfo", y) < 0 else 99.0, "qtrs", grade=g_runway),
     "S1.1-09-3": E(lambda C, y: C.altman(y), "", grade=g_altman),
-    "S1.1-10-1": E(lambda C, y: nonneg(-C.v("vaChg", y)) / C.v("pretax", y) * 100, "%"),
+    "S1.1-10-1": E(lambda C, y: C.pdiv(nonneg(-C.v("vaChg", y)), "pretax", y) * 100, "%"),
     "S1.1-10-2": GATE("mw"),
     "S1.1-10-3": GATE("audit"),
-    "S1.1-11-1": TX("Non-cancellable cloud and hosting purchase commitments"),
-    "S1.1-11-2": E(lambda C, y: (C.v("ebit", y) + C.v("leaseCost", y)) / (C.v("intexp", y) + C.v("leaseCost", y)), "x"),
+    "S1.1-11-1": E(lambda C, y: C.pc("cogs", y) - C.pc("rev", y), "pts", base=["cogs", "rev"]),
+    "S1.1-11-2": E(lambda C, y: C.cover_vals(C.v("ebit", y) + C.v("leaseCost", y), C.v("intexp", y) + C.v("leaseCost", y)), "x"),
     "S1.1-11-3": E(lambda C, y: C.o("relParty", y) / C.v("rev", y) * 100, "%",
                    grade=g_two(lambda C, y: C.o("relParty", y) / C.v("rev", y) * 100, lambda C, y: C.o("relParty", y) / abs(C.v("ebit", y)) * 100, (0.25, 3), (1.0, 10))),
     "S1.1-12-1": E(lambda C, y: abs(C.v("nonop", y)) / abs(C.v("pretax", y)) * 100, "%"),
@@ -350,39 +432,44 @@ S = {
     "S1.1-12-3": E(lambda C, y: abs(C.v("fx", y)) / abs(C.v("ni", y)) * 100, "%"),
     "S1.2-01-1": E(lambda C, y: C.v("majorCustPct", y) * 100, "%"),
     "S1.2-01-2": E(lambda C, y: C.v("ar", y) / C.v("rev", y) * 365, "days", "D", base=["ar"]),
-    "S1.2-01-3": E(lambda C, y: C.v("refundLiab", y) / C.v("rev", y) * 100, "%", "REL", base=["refundLiab"]),
-    "S1.2-02-2": E(lambda C, y: (C.v("cfo", y) - C.v("capex", y)) / C.v("ni", y), "x", grade=g_fcf_ni),
+    "S1.2-01-3": E(lambda C, y: C.pc("ar", y) - C.pc("rev", y), "pts", base=["ar", "rev"]),
+    "S1.2-02-2": E(lambda C, y: (C.v("cfo", y) - C.v("capex", y)) / C.v("ni", y) if C.v("ni", y) > 0 else (C.v("cfo", y) - C.v("capex", y)) / C.v("rev", y), "x", grade=g_fcf_ni),
     "S1.2-02-3": E(lambda C, y: C.v("dwcRaw", y) / C.v("cfo", y) * 100, "%"),
     "S1.2-03-1": E(lambda C, y: C.v("inv", y) / C.v("cogs", y) * 365, "days", "D", base=["inv"]),
-    "S1.2-03-2": E(lambda C, y: C.v("invReserve", y) / C.v("invGross", y) * 100, "%", "REL", base=["invReserve"], grade=g_reserve_cover),
+    "S1.2-03-2": E(lambda C, y: C.v("inv", y) / C.v("cogs", y) * 365 - C.v("inv", y - 1) / C.v("cogs", y - 1) * 365, "days", grade=g_margin_inventory),
     "S1.2-03-3": TX("Supplier prepayments and advances"),
     "S1.2-04-1": E(lambda C, y: C.v("capex", y) / C.v("da", y), "x"),
     "S1.2-04-3": E(lambda C, y: C.v("rev", y) / C.avg("ppe", y), "%", "REL", base=["ppe"], grade=g_turnover),
-    "S1.2-05-2": E(lambda C, y: C.o("goodwill", y) / C.v("eq", y) * 100, "%", grade=g_impair_pressure),
+    "S1.2-05-2": E(lambda C, y: C.o("goodwill", y) / C.eqd(y) * 100, "%", grade=g_impair_pressure),
     "S1.2-05-3": E(lambda C, y: C.v("acq", y) / C.v("cfo", y) * 100, "%"),
     "S1.2-06-1": E(lambda C, y: C.v("gp", y) / C.v("rev", y) * 100, "pp", "D"),
     "S1.2-06-2": E(lambda C, y: C.pc("rnd", y), "%", base=["rnd"], grade=g_spend_cut("rnd", False)),
     "S1.2-06-3": E(lambda C, y: C.v("restr", y) / (C.v("ebit", y) + C.v("restr", y)) * 100, "%", grade=g_restr),
     "S1.2-08-3": E(lambda C, y: (C.o("buyb", y) + C.o("div", y)) / (C.v("cfo", y) - C.v("capex", y)) * 100, "%", grade=g_payout),
-    "S1.2-09-2": E(lambda C, y: C.v("ebit", y) / C.v("intexp", y), "x"),
+    "S1.2-09-2": E(lambda C, y: C.cover("ebit", "intexp", y), "x"),
     "S1.2-09-3": E(lambda C, y: (C.v("debt12", y) + C.o("debt24", y)) / (C.v("cash", y) + C.o("sti", y) + C.o("undrawn", y)), "x"),
     "S1.2-10-1": E(lambda C, y: tax_rate(C, y) - tax_rate(C, y - 1), "pp", grade=g_tax_drop),
-    "S1.2-11-1": E(lambda C, y: C.v("po12", y) / C.v("cfo", y) * 100, "%"),
+    "S1.2-11-1": E(lambda C, y: C.cover("cfo", "cl", y), "x"),
     "S1.2-11-2": E(lambda C, y: (C.o("lossAcc", y), C.need_any(y, "lossAcc", "lossPossible"))[0] / abs(C.v("ebit", y)) * 100, "%",
-                   grade=g_two(lambda C, y: C.o("lossAcc", y) / abs(C.v("ebit", y)) * 100, lambda C, y: C.o("lossPossible", y) / C.v("eq", y) * 100, (10, 10), (30, 30))),
+                   grade=g_two(lambda C, y: C.o("lossAcc", y) / abs(C.v("ebit", y)) * 100, lambda C, y: C.o("lossPossible", y) / C.eqd(y) * 100, (10, 10), (30, 30))),
     "S1.3-02-3": E(lambda C, y: C.o("supFin", y) / (C.v("ap", y) + C.o("supFin", y)) * 100, "%", grade=g_zero_green(10, 25)),
     "S1.3-03-3": E(lambda C, y: C.v("invFG", y) / C.v("inv", y) * 100, "pp", "D", base=["invFG"]),
     "S1.3-05-2": E(lambda C, y: C.v("acqRev", y) / C.v("rev", y) * 100, "%"),
     "S1.3-07-3": E(lambda C, y: C.v("finRec", y) / C.v("rev", y) * 100, "%"),
     "S1.3-09-3": E(lambda C, y: (C.debt(y) - C.v("cash", y) - C.o("sti", y)) / (C.v("ebit", y) + C.v("da", y)), "x",
                    grade=g_ebitda_neg(2.5, 4.0, lambda C, y: C.v("ebit", y) + C.v("da", y))),
-    "S1.3-11-2": E(lambda C, y: C.v("warranty", y) / C.v("rev", y) * 100, "%", "REL", base=["warranty"]),
-    "S1.4-01-2": E(lambda C, y: C.v("arAllow", y) / (C.v("ar", y) + C.v("arAllow", y)) * 100, "%", "REL", base=["arAllow"]),
+    "S1.3-11-2": E(lambda C, y: C.v("warranty", y) / C.v("rev", y) * 100, "%", "REL", base=["warranty"],
+                   fb=lambda C, y: ((C.v("accrued", y) / C.v("rev", y)) / (C.v("accrued", y - 1) / C.v("rev", y - 1)) - 1) * 100, fb_unit="%chg",
+                   fb_limits=("Change ≥ −10%", "Change ≥ −25%", "Change < −25%"),
+                   fb_text="warranty accrual not disclosed: accrued liabilities ÷ revenues, relative change (column R)"),
+    "S1.4-01-2": E(lambda C, y: C.v("arAllow", y) / (C.v("ar", y) + C.v("arAllow", y)) * 100, "%chg", "REL", base=["arAllow"], grade=g_allowance,
+                   fb=lambda C, y: C.pc("ar", y) - C.pc("rev", y), fb_unit="pts", fb_limits=("≤ +5 pts", "≤ +15 pts", "> +15 pts"),
+                   fb_text="allowance not disclosed: % change in receivables − % change in revenues (column R)"),
     "S1.4-01-3": E(lambda C, y: C.q("rev", y) / C.v("rev", y) * 100, "pp", "D"),
     "S1.4-04-1": E(lambda C, y: C.pc("ppeg", y) - C.pc("rev", y), "pts", base=["ppeg", "rev"]),
     "S1.4-10-2": TX("New government investigations, subpoenas, consent orders or fines (legal proceedings, Item 3, 8-K)"),
     "S1.4-10-3": GATE("ctrl"),
-    "S1.4-11-2": E(lambda C, y: C.v("guarantees", y) / C.v("eq", y) * 100, "%"),
+    "S1.4-11-2": E(lambda C, y: C.v("guarantees", y) / C.eqd(y) * 100, "%"),
     "S1.4-12-3": E(lambda C, y: abs(C.v("eqMethodInc", y)) / abs(C.v("pretax", y)) * 100, "%"),
     "S1.5-01-1": E(lambda C, y: C.v("contractAssets", y) / C.v("rev", y) * 365, "days", "D", base=["contractAssets"]),
     "S1.5-06-2": E(lambda C, y: C.pc("sga", y) - C.pc("gp", y), "pts", base=["sga", "gp"]),
@@ -403,10 +490,10 @@ S = {
     "S2.2-03-2": TX("Comparable-sales growth (MD&A)"),
     "S2.2-06-1": TX("Fulfilment, shipping and distribution costs (company-specific line)"),
     "S2.2-06-2": TX("Deferred or prepaid advertising and customer-acquisition costs"),
-    "S2.3-03-2": TX("Accrued trade promotions and customer allowances"),
+    "S2.3-03-2": E(lambda C, y: ((C.v("accrued", y) / C.v("costs", y)) / (C.v("accrued", y - 1) / C.v("costs", y - 1)) - 1) * 100, "%chg", grade=g_accrued_release),
     "S2.3-05-1": E(lambda C, y: C.v("trademarks", y) / C.v("ta", y) * 100, "%"),
     "S2.3-06-3": E(lambda C, y: C.v("derivNotHedge", y) / abs(C.v("ebit", y)) * 100, "%"),
-    "S2.3-11-1": E(lambda C, y: nonneg(-C.v("pensionFunded", y)) / C.v("eq", y) * 100, "%"),
+    "S2.3-11-1": E(lambda C, y: nonneg(-C.v("pensionFunded", y)) / C.eqd(y) * 100, "%"),
     "S2.3-12-2": E(lambda C, y: C.v("pensionReturn", y) / abs(C.v("pretax", y)) * 100, "%"),
     "S2.4-03-3": E(lambda C, y: C.pc("inv", y) - C.pc("rev", y), "pts", base=["inv", "rev"]),
     "S2.5-02-3": E(lambda C, y: C.v("capex", y) / C.v("cfo", y) * 100, "%", grade=g_capex_cfo),
@@ -426,7 +513,7 @@ S = {
     "S3.4-03-2": TX("Advances to suppliers and vendors"),
     "S3.4-03-3": E(lambda C, y: C.v("accrued", y) / C.v("costs", y) * 100, "%", "REL", base=["accrued"], grade=g_accrued_release),
     "S3.4-06-1": E(lambda C, y: (C.v("rev", y) - C.v("ebit", y)) / C.v("rev", y) * 100, "pp", "D"),
-    "S3.4-12-1": E(lambda C, y: C.v("selfIns", y) / C.v("rev", y) * 100, "%", "REL", base=["selfIns"]),
+    "S3.4-12-1": E(lambda C, y: C.debt(y) / C.v("cfo", y) if C.v("cfo", y) > 0 else 0.0, "x", grade=g_debt_ocf),
     "S3.5-03-2": E(lambda C, y: nonneg(C.v("lifoReserve", y - 1) - C.v("lifoReserve", y)) / C.v("cogs", y) * 100, "%", grade=g_lifo),
     "S3.6-12-2": TX("Multiemployer plans in critical status and withdrawal liability"),
     # ---------------- Healthcare ----------------
@@ -445,7 +532,7 @@ S = {
     "S4.2-07-1": TX("Accrued clinical trial and research costs; number of active trials"),
     "S4.2-07-2": E(lambda C, y: C.pc_sum(["otherAssetsCur", "otherAssetsNon"], y) - C.pc("rev", y), "pts", base=["rev"]),
     "S4.2-07-3": E(lambda C, y: C.pc("tl", y) - C.pc("ta", y), "pts", base=["tl", "ta"]),
-    "S4.2-08-2": E(lambda C, y: (C.o("stockNew", y) + C.o("stockAcq", y), C.need_any(y, "stockNew", "stockAcq"))[0] / C.v("eq", y) * 100, "%"),
+    "S4.2-08-2": E(lambda C, y: (C.o("stockNew", y) + C.o("stockAcq", y), C.need_any(y, "stockNew", "stockAcq"))[0] / C.eqd(y) * 100, "%"),
     "S4.2-08-3": E(lambda C, y: C.v("sbc", y) / C.v("opex", y) * 100, "%"),
     "S4.2-09-3": TX("Covenant waivers, amendments or defaults"),
     "S4.2-12-1": E(lambda C, y: abs(C.v("warrantFV", y)) / abs(C.v("ni", y)) * 100, "%"),
@@ -470,9 +557,9 @@ S = {
     "S5.1-12-2": E(lambda C, y: C.v("aroRev", y) / C.v("aro", y - 1) * 100, "%"),
     "S5.2-05-3": E(lambda C, y: C.o("impair", y) / C.v("ppe", y) * 100, "%", grade=g_pressure_rev),
     "S5.3-02-2": E(lambda C, y: C.v("eqMethodDist", y) / C.v("eqMethodInc", y), "x"),
-    "S5.3-11-3": E(lambda C, y: C.v("vie", y) / C.v("eq", y) * 100, "%"),
+    "S5.3-11-3": E(lambda C, y: C.v("vie", y) / C.eqd(y) * 100, "%"),
     "S5.4-01-3": TX("Alternative revenue programme revenue"),
-    "S5.4-02-2": E(lambda C, y: C.v("afudc", y) / C.v("ni", y) * 100, "%"),
+    "S5.4-02-2": E(lambda C, y: C.pdiv(C.v("afudc", y), "ni", y) * 100, "%"),
     "S5.4-03-3": TX("Under-recovered fuel and purchased-power costs"),
     "S5.4-05-1": E(lambda C, y: C.v("regAssets", y) / C.v("ta", y) * 100, "pp", "D"),
     "S5.4-12-2": E(lambda C, y: C.v("decomTrust", y) / C.v("aro", y), "x"),
@@ -497,7 +584,7 @@ S = {
     "S6.1-04-3": TX("Commercial real estate loans and total risk-based capital"),
     "S6.1-05-1": E(lambda C, y: C.v("level3", y) / C.v("ta", y) * 100, "%"),
     "S6.1-05-2": E(lambda C, y: (C.o("afsLoss", y) + C.o("htmLoss", y), C.need_any(y, "afsLoss", "htmLoss"))[0] / C.tce(y) * 100, "%"),
-    "S6.1-05-3": E(lambda C, y: (C.o("goodwill", y) + C.o("intang", y)) / C.v("eq", y) * 100, "%"),
+    "S6.1-05-3": E(lambda C, y: (C.o("goodwill", y) + C.o("intang", y)) / C.eqd(y) * 100, "%"),
     "S6.1-06-1": E(lambda C, y: (C.v("cet1", y) - C.v("cet1Well", y)) * 100, "pp"),
     "S6.1-06-2": E(lambda C, y: C.tce(y) / (C.v("ta", y) - C.o("goodwill", y) - C.o("intang", y)) * 100, "%"),
     "S6.1-06-3": E(lambda C, y: (C.o("div", y) + C.o("buyb", y)) / C.v("ni", y) * 100, "%", grade=g_payout_ni),
@@ -522,7 +609,7 @@ S = {
     "S6.2-06-2": TX("Senior securities representing indebtedness (BDC asset coverage)"),
     "S6.2-06-3": E(lambda C, y: C.v("nii_bdc", y) / C.v("divDeclared", y), "x"),
     "S6.2-07-1": E(lambda C, y: C.v("debt12", y) / (C.v("cash", y) + C.o("undrawn", y)), "x"),
-    "S6.2-07-3": E(lambda C, y: C.v("ta", y) / C.v("eq", y), "x"),
+    "S6.2-07-3": E(lambda C, y: C.v("ta", y) / C.v("eq", y) if C.v("eq", y) > 0 else 99.0, "x", grade=g_leverage),
     "S6.2-11-1": TX("Loans sold or securitised and serviced for others"),
     "S6.3-01-1": TX("Performance fees and incentive allocations"),
     "S6.3-01-2": TX("Assets under management (operating data)"),
@@ -530,7 +617,7 @@ S = {
     "S6.3-03-1": TX("Margin loans and customer receivables"),
     "S6.3-03-2": TX("Investments in sponsored funds"),
     "S6.3-03-3": TX("Unfunded commitments to invest in funds"),
-    "S6.3-04-1": TX("Unsettled underwriting commitments"),
+    "S6.3-04-1": E(lambda C, y: C.v("otherAssets", y) / C.v("ta", y) * 100, "%"),
     "S6.3-04-2": TX("Clawback liabilities and accrued performance allocations"),
     "S6.3-04-3": TX("Accrued performance allocations"),
     "S6.3-06-1": TX("Broker-dealer net capital and minimum required"),
@@ -540,20 +627,20 @@ S = {
     "S6.4-01-1": E(lambda C, y: C.v("premWritten", y) / C.v("premEarned", y), "x", grade=g_range(0.95, 1.15, 0.85, 1.30)),
     "S6.4-01-2": E(lambda C, y: C.v("premRec", y) / C.v("premWritten", y) * 365, "days", "D", base=["premRec"]),
     "S6.4-01-3": E(lambda C, y: C.v("invGainsIns", y) / C.v("rev", y) * 100, "%"),
-    "S6.4-02-1": E(lambda C, y: (C.v("pretax", y) - C.v("netInvInc", y)) / C.v("pretax", y) * 100, "%", grade=g_underwriting),
+    "S6.4-02-1": E(lambda C, y: C.pdiv(C.v("pretax", y) - C.v("netInvInc", y), "pretax", y) * 100, "%", grade=g_underwriting),
     "S6.4-03-1": TX("Fixed maturities rated below investment grade"),
-    "S6.4-03-2": E(lambda C, y: C.v("reinsRec", y) / C.v("eq", y) * 100, "%"),
+    "S6.4-03-2": E(lambda C, y: C.v("reinsRec", y) / C.eqd(y) * 100, "%"),
     "S6.4-03-3": TX("Recoverable from the largest reinsurer"),
     "S6.4-04-1": E(lambda C, y: C.v("priorDev", y) / C.v("lossReserves", y) * 100, "%", grade=g_prior_dev),
     "S6.4-04-2": E(lambda C, y: (C.v("losses", y) + C.v("dacAmort", y) + C.o("uwExp", y)) / C.v("premEarned", y) * 100, "%"),
     "S6.4-04-3": E(lambda C, y: C.pc("lossReserves", y) - C.pc("premEarned", y), "pts", base=["lossReserves", "premEarned"]),
     "S6.4-05-1": TX("Other invested assets and total invested assets"),
-    "S6.4-06-1": E(lambda C, y: C.v("premWritten", y) / C.v("eq", y), "x"),
-    "S6.4-06-2": E(lambda C, y: C.v("lossReserves", y) / C.v("eq", y), "x"),
+    "S6.4-06-1": E(lambda C, y: C.v("premWritten", y) / C.eqd(y), "x"),
+    "S6.4-06-2": E(lambda C, y: C.v("lossReserves", y) / C.eqd(y), "x"),
     "S6.4-06-3": E(lambda C, y: C.debt(y) / (C.debt(y) + C.v("eq", y)) * 100, "%"),
     "S6.4-07-1": E(lambda C, y: (C.v("cash", y) + C.o("sti", y)) / C.v("lossReserves", y) * 100, "%"),
     "S6.4-08-1": TX("Fair-value fall for a +100 bp shock"),
-    "S6.4-08-2": E(lambda C, y: C.v("eqSec", y) / C.v("eq", y) * 100, "%"),
+    "S6.4-08-2": E(lambda C, y: C.v("eqSec", y) / C.eqd(y) * 100, "%"),
     "S6.4-09-1": E(lambda C, y: (C.v("dacAmort", y) + C.o("uwExp", y)) / C.v("premEarned", y) * 100, "pp", "D", grade=g_within(1, 3)),
     "S6.4-09-2": E(lambda C, y: C.v("dac", y) / C.v("premEarned", y) * 100, "%", "REL", base=["dac"]),
     "S6.5-01-2": TX("Net investment yield and average crediting rate"),
@@ -564,7 +651,7 @@ S = {
     "S6.5-04-2": E(lambda C, y: C.v("dacAmort", y) / C.avg("dac", y) * 100, "%", "REL", base=["dacAmort"]),
     "S6.5-06-1": E(lambda C, y: C.v("eq", y) / (C.v("ta", y) - C.o("sepAccounts", y)) * 100, "%"),
     "S6.5-06-3": TX("Net amount at risk on guaranteed minimum benefits"),
-    "S6.5-07-1": E(lambda C, y: C.v("fhlb", y) / C.v("eq", y) * 100, "%"),
+    "S6.5-07-1": E(lambda C, y: C.v("fhlb", y) / C.eqd(y) * 100, "%"),
     "S6.5-07-2": E(lambda C, y: (C.v("cash", y) + C.o("sti", y)) / C.v("policyBal", y) * 100, "%"),
     "S6.5-11-1": TX("Reinsurance recoverables from affiliated or offshore reinsurers"),
     # ---------------- Real Estate ----------------
@@ -593,12 +680,12 @@ S = {
     "S7.1-08-2": E(lambda C, y: C.v("sharesIssued", y) / C.v("sharesOut", y - 1) * 100, "%"),
     "S7.1-09-1": E(lambda C, y: (C.debt(y) - C.v("cash", y)) / C.ebitdare(y), "x"),
     "S7.1-09-2": TX("Scheduled principal payments and preferred dividends"),
-    "S7.1-10-1": TX("REIT taxable income (income taxes note)"),
+    "S7.1-10-1": E(lambda C, y: C.v("div", y) / C.v("reitTaxable", y) * 100, "%"),
     "S7.1-10-2": TX("Investments in taxable REIT subsidiaries"),
     "S7.1-11-1": E(lambda C, y: C.v("eqMethodInv", y) / C.v("ta", y) * 100, "%"),
     "S7.1-11-2": TX("Pro-rata share of joint-venture debt"),
     "S7.1-11-3": TX("Distributions from unconsolidated entities in excess of earnings"),
-    "S7.1-12-2": E(lambda C, y: nonneg(-C.v("extinguish", y)) / C.v("intexp", y) * 100, "%"),
+    "S7.1-12-2": E(lambda C, y: C.cover_vals(nonneg(-C.v("extinguish", y)), C.v("intexp", y)) * 100, "%"),
     "S7.1-12-3": TX("Acquisition, litigation, severance and other non-recurring expenses"),
     "S7.2-01-2": TX("Other property and non-rental income"),
     "S7.2-01-3": TX("Same-property NOI and revenue growth"),
@@ -614,9 +701,9 @@ S = {
     "S7.5-02-3": E(lambda C, y: (C.v("nii", y) - C.v("opex", y)) / C.v("divCommon", y) * 100, "%"),
     "S7.5-04-1": TX("Amortisation of premiums on mortgage securities"),
     "S7.5-04-2": E(lambda C, y: C.v("foreclosed", y) / C.v("ta", y) * 100, "%"),
-    "S7.5-05-3": E(lambda C, y: C.v("msr", y) / C.v("eq", y) * 100, "%"),
+    "S7.5-05-3": E(lambda C, y: C.v("msr", y) / C.eqd(y) * 100, "%"),
     "S7.5-07-1": E(lambda C, y: (C.v("eq", y) - C.o("pref", y)) / C.v("sharesOut", y), "%", "REL"),
-    "S7.5-09-1": E(lambda C, y: (C.v("repo", y) + C.o("otherBorrow", y)) / C.v("eq", y), "x"),
+    "S7.5-09-1": E(lambda C, y: (C.v("repo", y) + C.o("otherBorrow", y)) / C.eqd(y), "x"),
     "S7.5-09-2": TX("Repurchase agreements maturing within 30 days"),
     "S7.5-09-3": TX("Unencumbered securities"),
     "S7.6-01-1": TX("Backlog dollar value (operating data)"),
@@ -629,7 +716,7 @@ S = {
     "S7.6-06-1": TX("Home sales revenue, interest and impairments in cost of sales"),
     "S7.6-09-1": E(lambda C, y: C.debt(y) / (C.debt(y) + C.v("eq", y)) * 100, "%"),
     "S7.6-11-1": TX("Land under option and purchase contracts"),
-    "S7.6-11-2": E(lambda C, y: C.v("mlhfs", y) / C.v("eq", y) * 100, "%"),
+    "S7.6-11-2": E(lambda C, y: C.v("mlhfs", y) / C.eqd(y) * 100, "%"),
     # ---------------- Communication & Media ----------------
     "S8.1-03-1": TX("Cash additions to content assets and content amortisation"),
     "S8.1-03-2": TX("Content amortisation and content assets, net"),

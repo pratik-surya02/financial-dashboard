@@ -26,7 +26,7 @@ def main():
 
     # ---- Flag Library (merged cells are filled down) ----
     ws = wb["Flag Library"]
-    keys = ["industry", "subRaw", "cat", "catName", "applies", "fill", "note", "id", "name", "formula", "inputs", "g", "y", "r", "why", "greenMeans", "basis"]
+    keys = ["industry", "subRaw", "cat", "catName", "applies", "fill", "note", "id", "name", "formula", "inputs", "g", "y", "r", "why", "greenMeans", "basis", "fallback"]
     flags, carry = [], {}
     for row in ws.iter_rows(min_row=2, values_only=True):
         d = {k: clean(v) for k, v in zip(keys, row)}
@@ -85,11 +85,35 @@ def main():
     ws = wb["Text Flag Rules"]
     text_rules = [dict(zip(["flag", "where", "extract", "colour", "grey"], [clean(c) for c in r[:5]]))
                   for r in ws.iter_rows(min_row=3, values_only=True) if r[0] and r[1] and r[0] != "Flag ID"]
+    # Text Flag Rules (v4 layout): a header row "Flag name in the Flag Library", then one row per flag family with its IDs
+    ws = wb["Text Flag Rules"]
+    rows = list(ws.iter_rows(values_only=True))
+    hdr = next((i for i, r in enumerate(rows) if r and r[0] and str(r[0]).startswith("Flag name in the Flag Library")), None)
+    if hdr is not None:
+        text_rules = []
+        for r in rows[hdr + 1:]:
+            if not r or not r[0]:
+                continue
+            ids = [x.strip() for x in str(r[1] or "").replace(";", ",").split(",") if x.strip()]
+            text_rules.append({"flag": str(r[0]).strip(), "ids": ids, "where": r[2] or "", "extract": r[3] or "", "grey": r[4] or "",
+                               "colour": "", "neverGrey": bool(re.search(r"never grey|means 0|= green|not grey", str(r[4] or ""), re.I))})
+        general = [{"id": r[0], "topic": r[1], "rule": r[2]} for r in rows[:hdr] if r and r[0] and re.match(r"^T\d+$", str(r[0]))]
+    ws = wb["Tag Map"] if "Tag Map" in wb.sheetnames else None
+    tag_map = []
+    if ws is not None:
+        rows = list(ws.iter_rows(values_only=True))
+        hdr2 = next((i for i, r in enumerate(rows) if r and r[0] and str(r[0]).startswith("Input (as named")), None)
+        for r in rows[(hdr2 or 0) + 1:]:
+            if not r or not r[0]:
+                continue
+            tags = [t.strip() for t in str(r[1] or "").split(";") if t.strip() and "+" not in t and not t.strip().startswith("(")]
+            tag_map.append({"input": str(r[0]).strip(), "tags": tags, "derive": r[2] or "", "readBeforeZero": r[3] or ""})
     ws = wb["Public Wording"]
     wording = [dict(zip(["area", "rule", "example"], [clean(c) for c in r[:3]])) for r in ws.iter_rows(min_row=4, values_only=True) if r[0] and r[1]]
 
     out = {"source": SRC.name, "industries": industries, "categories": categories, "subIndustries": subs,
-           "taggingRule": tagging_rule, "settings": settings, "textRules": text_rules, "publicWording": wording, "flags": flags}
+           "taggingRule": tagging_rule, "settings": settings, "textRules": text_rules, "textGeneral": general if hdr is not None else [], "tagMap": tag_map,
+           "publicWording": wording, "flags": flags}
     for dest in (ROOT / "backend" / "app" / "data" / "library.json", ROOT / "public" / "data" / "library.json",
                  ROOT / "backend" / "public" / "data" / "library.json"):
         dest.parent.mkdir(parents=True, exist_ok=True)

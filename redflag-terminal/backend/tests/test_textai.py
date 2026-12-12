@@ -26,7 +26,7 @@ textai._doc_text = lambda cik, f, doc=None, cap=0: TENK if f["form"] == "10-K" e
 calls = []
 
 
-def fake_claude(prompt, key, max_tokens=4000):
+def fake_claude(prompt, key, max_tokens=4000, system=None):
     calls.append(prompt)
     return {"flags": [
         {"id": "S1.1-04-2", "found": True, "value": 4.0, "unit": "%", "status": "G", "doc": "D1",

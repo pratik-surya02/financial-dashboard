@@ -46,6 +46,8 @@ select.input.sm, .input.sm { height: 30px; font-size: 13px; padding: 0 8px; }
 .sig i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }
 .sig.G i { background: var(--g); } .sig.Y i { background: var(--y); transform: rotate(45deg) scale(.9); } .sig.R i { background: var(--r); border-radius: 50%; }
 .sig.GREY i { background: transparent; border: 1.5px solid var(--na); }
+.sig.NA i { background: transparent; border: 1.5px dashed #B6C0CC; border-radius: 50%; }
+.sig.NA { color: var(--faint); }
 .sig.G { color: var(--g); } .sig.Y { color: #8F6905; } .sig.R { color: var(--r); } .sig.GREY { color: var(--slate); }
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--na-bg); color: var(--ink-2); white-space: nowrap; }
 .pill.G { background: var(--g-bg); color: var(--g); } .pill.Y { background: var(--y-bg); color: #8F6905; } .pill.R { background: var(--r-bg); color: var(--r); }
@@ -180,7 +182,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .heat td.c { text-align: center; padding: 6px; }
 .heat .hc { display: inline-flex; gap: 3px; }
 .heat .hc span { width: 14px; height: 14px; border-radius: 2px; display: inline-block; }
-.hc .G { background: var(--g); } .hc .Y { background: var(--y); } .hc .R { background: var(--r); } .hc .GREY { background: #DCE2E9; }
+.hc .G { background: var(--g); } .hc .Y { background: var(--y); } .hc .R { background: var(--r); } .hc .GREY { background: #DCE2E9; } .hc .NA { background: transparent; border: 1px dashed #C3CCD7; }
 
 /* ---------------------------------------------------------------- flags workspace */
 .ws { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; }

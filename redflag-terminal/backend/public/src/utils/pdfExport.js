@@ -3,7 +3,7 @@
    Page 2+: every selected flag with Year 1–3 colours and values, thresholds, source / Grey reason.
    Uses jsPDF + autoTable from cdnjs; falls back to a print-ready page if they did not load. */
 (function () {
-  const COL = { G: [23, 132, 90], Y: [183, 134, 11], R: [194, 54, 47], GREY: [140, 153, 169] };
+  const COL = { G: [23, 132, 90], Y: [183, 134, 11], R: [194, 54, 47], GREY: [140, 153, 169], NA: [170, 180, 192] };
   const strip = h => h.replace(/<[^>]+>/g, '');
   const NOTICE = 'Information is drawn only from public SEC filings and is provided for general information. It is a screen based on calculated ratios and default thresholds, not an accusation, opinion on any company\'s conduct, or investment advice. Figures can be wrong because of data extraction. Check the filing.';
 

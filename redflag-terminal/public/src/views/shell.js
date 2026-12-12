@@ -67,7 +67,7 @@
           <span><span class="band" style="color:${s.label === 'Low coverage' ? 'var(--slate)' : F.bandColor(s.band)}">${e(s.label || 'Not scored')}</span>
           ${delta != null ? `<div class="delta ${delta >= 0 ? 'up' : 'dn'}">${delta >= 0 ? '+' : '−'}${Math.abs(delta)} vs Year ${i}</div>` : ''}</span></div>
         <div class="mix" aria-hidden="true">${['G', 'Y', 'R', 'GREY'].map(k => c[k] ? `<span class="${k}" style="flex:${c[k]}"></span>` : '').join('')}</div>
-        <div class="cov">${s.graded} of ${s.selected} flags graded${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey</div>
+        <div class="cov">${s.graded} of ${s.selected} flags graded${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey${c.NA ? `, ${c.NA} not applicable` : ''}</div>
       </button>`;
     }).join('');
     const y3 = d.scores[d.years[d.years.length - 1]];

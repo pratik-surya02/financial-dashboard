@@ -92,7 +92,7 @@
           <div class="sheet-b sm">Anchor date (end of Year 3): <b>${F.date(d.anchorDate || d.latestPeriodEnd)}</b><br>Report generated ${F.date(d.generated.slice(0, 10))} in ${d.elapsed}s.
           ${d.discontinuedOps ? '<br>Discontinued operations reported: income and cash-flow figures use continuing operations for all years (rule C5).' : ''}
           <br>Revenue split locked to 10-K accession ${e(d.lock.accession)}, so every user sees the same classification until the next 10-K.</div></section>
-        <section class="sheet"><div class="sheet-h"><h3>8-K filings in each window</h3><span class="xs mute">${e(d.textReader || '')}</span></div>
+        <section class="sheet"><div class="sheet-h"><h3>8-K filings in each window</h3><span class="xs mute">${e(d.textReader || '')}${d.textInputs && d.textInputs !== 'off' ? '; ' + e(d.textInputs) : ''}</span></div>
           ${d.years.map((y, i) => { const ev = (d.events8k || {})[y] || []; return `<div class="sheet-b" style="border-bottom:1px solid var(--rule-2)"><h4>Year ${i + 1}: ${e(d.periods[y].label)}</h4>
             ${ev.length ? `<table class="t"><tbody>${ev.map(x => `<tr><td style="width:110px">${F.date(x.filed)}</td><td>${x.labels.length ? e(x.labels.join(', ')) : '<span class="mute">Exhibits only</span>'}</td><td class="r"><a href="${e(x.url)}" target="_blank" rel="noopener">Open</a></td></tr>`).join('')}</tbody></table>`
               : '<p class="sm mute" style="margin:4px 0 0">No 8-K filed in this window.</p>'}</div>`; }).join('')}</section>

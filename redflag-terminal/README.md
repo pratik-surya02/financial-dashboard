@@ -66,6 +66,8 @@ How each flag is calculated is in the **How the app calculates it** column (R) o
 
 ## Tests
 ```bash
+python backend/tests/test_workbook_sync.py  # fails if a workbook formula changed without its evaluator (then --update)
+python backend/tests/test_rulebook_v4.py    # R9, R11, C7, C8, C13, C14, C15, C17, C18, C19, C21 and the rewritten formulas
 python backend/tests/test_textai.py    # AI reader: quote check, code grading, 'nothing found' per the sheet, 8-K list, cache
 python backend/tests/test_rules.py     # rulebook: B4, B8, B10, B11 (and its guard), C2, C7, D1, D3, Part E worked example 4
 python backend/tests/test_values.py    # 15 ratios checked by hand (Beneish, Altman, …)

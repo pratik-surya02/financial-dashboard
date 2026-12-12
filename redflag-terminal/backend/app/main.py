@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 import os
 
+from .inputs import CORE, READ_BEFORE_ZERO, Value
 from . import auth, engine, extract, mailer, sec, segments, store, textai, textflags, yahoo
 from .inputs import INPUTS, Resolver
 from .taxonomy import SUB_NAMES, sic_anchor
@@ -120,7 +121,8 @@ def health():
     except Exception as e:  # database unreachable
         store_kind = f"unavailable ({type(e).__name__})"
     return {"ok": True, "version": "3.0.0", "flags": len(engine.FLAGS), "sources": ["SEC EDGAR XBRL", "SEC filing text", "Yahoo Finance"],
-            "accounts": store_kind, "welcomeEmail": "configured" if mailer.configured() else "not configured"}
+            "accounts": store_kind, "welcomeEmail": "configured" if mailer.configured() else "not configured",
+            "textReader": (lambda p: f"on ({p[0]}, {p[2]})" if p[0] else "off: add GEMINI_API_KEY or ANTHROPIC_API_KEY")(textai.provider())}
 
 
 @app.get("/api/v1/search")
@@ -310,6 +312,36 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
                         "detail": "Needs filing text: add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
     C = engine.Calc(R)
     results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"]}
+
+    # ---- Rule C9: numeric inputs that are not tagged in XBRL are read from the filing text, then the flag is recalculated ----
+    c9_status = "off"
+    needs = {}
+    for f in sel["flags"]:
+        for y in years:
+            r_ = results[f["id"]]["years"][y]
+            k = r_.get("inputKey")
+            if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and k in engine.INPUTS and k not in CORE:
+                needs.setdefault(y, [])
+                if k not in needs[y] and len(needs[y]) < 30:
+                    needs[y].append(k)
+    if needs and textai.provider()[0] and time.time() - t0 < 200:
+        try:
+            labels = {k: (engine.INPUTS[k].label, engine.INPUTS[k].kind) for ks in needs.values() for k in ks}
+            where = {k: READ_BEFORE_ZERO.get(k, "") or engine.INPUTS[k].scope for k in labels}
+            got = textai.read_inputs(cik, ticker, sub, years, pe, needs, labels, where, fin_ai, deadline_s=max(20, 240 - (time.time() - t0)))
+            for (k, y), g in got.items():
+                spec_in = engine.INPUTS[k]
+                R.text_values[(k, y)] = Value(g["val"] / 1.0, "Filing text", False, [], (g.get("src") or {}).get("form", ""), (g.get("src") or {}).get("filed", ""),
+                                              g.get("asOf") or R.end_of.get(y, ""), f"Read from filing text (rule C9): “{g['quote']}”" + (" (fiscal-year figure)" if g.get("annual") else ""))
+            if got:
+                for k in [k for k in R._cache if k and k[0] == "v"]:
+                    del R._cache[k]
+                for f in sel["flags"]:
+                    if any(results[f["id"]]["years"][y]["status"] == "GREY" for y in years):
+                        results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
+            c9_status = f"read {len(got)} of {sum(len(v) for v in needs.values())} untagged inputs from filing text"
+        except Exception as e:
+            c9_status = f"text-input reader failed ({type(e).__name__})"
     scores = engine.score(sel, results, years, year_shares)
 
     # ---- Financial table (every value carries its tag or 'Derived') ----
@@ -357,6 +389,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         "checks": [c for c in R.checks.values() if c["year"] in years],
         "events8k": events,
         "textReader": ai_status,
+        "textInputs": c9_status,
         "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],
         "yearShares": year_shares,
         "anchorDate": R.latest_end,

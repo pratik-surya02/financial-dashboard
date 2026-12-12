@@ -3,7 +3,7 @@
 (function () {
   const V = window.RFV = window.RFV || {};
   const f = () => window.RF_FMT;
-  V.DEFAULT_FILTERS = () => ({ status: ['R', 'Y', 'G', 'GREY'], cat: 'ALL', sub: 'ALL', basis: 'ALL', grey: 'ALL', q: '', custom: false, changed: false });
+  V.DEFAULT_FILTERS = () => ({ status: ['R', 'Y', 'G', 'GREY', 'NA'], cat: 'ALL', sub: 'ALL', basis: 'ALL', grey: 'ALL', q: '', custom: false, changed: false });
 
   function greyKey(r) { return r.status === 'GREY' ? (f().GREY_REASON[r.reason] || 'Needs filing text') : null; }
 
@@ -34,7 +34,7 @@
     const active = JSON.stringify(fl) !== JSON.stringify(V.DEFAULT_FILTERS());
     const opt = (v, cur, label) => `<option value="${e(v)}" ${v === cur ? 'selected' : ''}>${e(label || v)}</option>`;
     const rail = `<aside class="rail" aria-label="Filters">
-      <div class="group"><span>Signal in ${e(F.pl(y).split(':')[0])}</span><div class="chips">${['R', 'Y', 'G', 'GREY'].map(st =>
+      <div class="group"><span>Signal in ${e(F.pl(y).split(':')[0])}</span><div class="chips">${['R', 'Y', 'G', 'GREY', 'NA'].filter(st => st !== 'NA' || count('NA')).map(st =>
         `<button class="chip" data-status="${st}" aria-pressed="${fl.status.includes(st)}">${F.sig(st)}<span class="n">${count(st)}</span></button>`).join('')}</div></div>
       <div class="group"><label for="fQ"><span class="sm" style="font-weight:650">Search</span></label><input class="input sm" id="fQ" placeholder="Flag name, ID or formula" value="${e(fl.q)}"></div>
       <div class="group"><label for="fCat" class="sm" style="font-weight:650">Category</label><select class="input sm" id="fCat">${opt('ALL', fl.cat, 'All categories')}${cats.map(c => opt(c, fl.cat)).join('')}</select></div>
@@ -50,7 +50,7 @@
       const open = S.openFlag === x.id;
       const cells = d.years.map(yy => {
         const r = x.results[yy];
-        return `<td><div class="yearcell">${F.sig(r.status)}<span class="xs ${r.status === 'GREY' ? 'mute' : 'cell-val'}">${r.status === 'GREY' ? e(greyKey(r)) : F.val(r.value, r.unit)}</span></div></td>`;
+        return `<td><div class="yearcell">${F.sig(r.status)}<span class="xs ${r.status === 'GREY' || r.status === 'NA' ? 'mute' : 'cell-val'}">${r.status === 'GREY' ? e(greyKey(r)) : r.status === 'NA' ? '' : r.value == null && (r.notes || []).length ? e(r.notes[0]) : F.val(r.value, r.unit)}</span></div></td>`;
       }).join('');
       return `<tr class="click ${open ? 'open' : ''}" data-flag="${x.id}" aria-expanded="${open}"><td><b>${e(F.publicName(x.name))}</b>${x.custom ? ' <span class="pill blue">Custom thresholds</span>' : ''}
           <div class="xs mute">${e(x.id)} · ${e(x.catDisplay)} · from ${e(x.sub)}</div></td><td class="xs mute">${e(x.basis)}</td>${cells}</tr>
@@ -88,7 +88,7 @@
       <div>
         <h4 style="margin-bottom:6px">${e(F.pl(y))}</h4>
         <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${F.sig(r.status)}${r.value != null ? `<b>${F.val(r.value, r.unit)}</b>` : ''}</div>
-        ${r.status === 'GREY' ? `<p class="sm" style="margin:0 0 8px"><b>Not assessable from the filing.</b> ${e(r.detail)}</p>` : r.detail ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)}</p>` : ''}
+        ${r.status === 'NA' ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)} It is left out of the score and of coverage.</p>` : r.status === 'GREY' ? `<p class="sm" style="margin:0 0 8px"><b>Not assessable from the filing.</b> ${e(r.detail)}</p>` : r.detail ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)}</p>` : ''}
         ${r.trend ? `<p class="sm" style="margin:0 0 8px">${e(r.trend)}</p>` : ''}
         ${(r.notes || []).map(n => `<span class="note-pill">${e(n)}</span>`).join('')}
         ${r.quote ? `<blockquote class="quote">${e(r.quote)}</blockquote>` : ''}

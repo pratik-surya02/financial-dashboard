@@ -20,6 +20,7 @@ Implements Part B (periods) and Part C (inputs) of the 'How the AI Uses This' sh
     revenue (income-statement / cash-flow items) or 1% of total assets (balance-sheet items).
 10. Match by meaning: a differently named tag may be used only where its check passes.
 """
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -56,16 +57,19 @@ def inp(name, label, kind, scope, tags, **kw):
 inp("rev", "Revenue", "flow", "IS", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"],
     fallback=lambda r, y: r.sum_lines(y), fallback_text="sum of revenue line items")
 inp("cogs", "Cost of revenue", "flow", "IS", ["CostOfGoodsAndServicesSold", "CostOfRevenue"],
-    fallback=lambda r, y: r.combo(y, ["rev", "-gp"]), fallback_text="revenue − gross profit")
+    fallback=lambda r, y: r.combo(y, ["rev", "-gp"]), fallback_text="revenue − gross profit",
+    fallback2=lambda r, y: r.combo(y, ["costs", "-da?", "-sga?", "-rnd?"], allow_na=True), fallback2_text="cost base: total costs and expenses − D&A − SG&A − R&D (rule C13)")
 inp("gp", "Gross profit", "flow", "IS", ["GrossProfit"], fallback=lambda r, y: r.combo(y, ["rev", "-cogs"]), fallback_text="revenue − cost of revenue")
 inp("sga", "SG&A", "flow", "IS", ["SellingGeneralAndAdministrativeExpense"],
-    fallback=lambda r, y: r.combo(y, ["sm", "ga"]), fallback_text="selling & marketing + G&A",
-    fallback2=lambda r, y: r.combo(y, ["gp", "-rnd?", "-ebit"]), fallback2_text="gross profit − R&D − operating income")
-inp("sm", "Selling & marketing expense", "flow", "IS", ["SellingAndMarketingExpense"])
+    fallback=lambda r, y: r.combo(y, ["sm?", "ga"]), fallback_text="selling & marketing + G&A; G&A alone if no selling line (rule C13)")
+inp("sm", "Selling & marketing expense", "flow", "IS", ["SellingAndMarketingExpense"],
+    fallback=lambda r, y: r.combo(y, ["sga"], allow_na=False), fallback_text="Combined line: SG&A (rule C4)")
 inp("ga", "General & administrative expense", "flow", "IS", ["GeneralAndAdministrativeExpense"])
-inp("rnd", "R&D expense", "flow", "IS", ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"])
+inp("rnd", "R&D expense", "flow", "IS", ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"],
+    fallback=lambda r, y: r.company_line(y, "rnd", r"technology|product development|research"), fallback_text="Company tag: technology / product development line (rule C1)")
 inp("ebit", "Operating income", "flow", "IS", ["OperatingIncomeLoss"],
-    fallback=lambda r, y: r.combo(y, ["pretax", "intexp", "-intinc"]), fallback_text="pre-tax income + interest expense − interest income", residual=True)
+    fallback=lambda r, y: r.combo(y, ["pretax", "intexp?", "-intinc?", "-invGains?", "-eqMethodInc?"]),
+    fallback_text="pre-tax income + interest expense − interest income − investment gains − equity-method income (Tag Map)", residual=True)
 inp("intexp", "Interest expense", "flow", "IS", ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "InterestAndDebtExpense",
                                                   "InterestExpenseOperating"],
     fallback=lambda r, y: r.combo(y, ["intPaid"], allow_na=False), fallback_text="cash interest paid (supplemental cash-flow disclosure)")
@@ -73,9 +77,11 @@ inp("intPaid", "Interest paid (cash)", "flow", "CF", ["InterestPaidNet", "Intere
 inp("intinc", "Interest income", "flow", "IS", ["InvestmentIncomeInterest", "InterestIncomeOther", "InvestmentIncomeInterestAndDividend"])
 inp("pretax", "Pre-tax income (continuing)", "flow", "IS", [
     "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"])
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"],
+    fallback=lambda r, y: r.combo(y, ["ni", "tax"], allow_na=False), fallback_text="net income + income tax expense (Tag Map)")
 inp("tax", "Income tax expense", "flow", "IS", ["IncomeTaxExpenseBenefit"])
-inp("nonop", "Non-operating income (expense)", "flow", "IS", ["NonoperatingIncomeExpense"])
+inp("nonop", "Non-operating income (expense)", "flow", "IS", ["NonoperatingIncomeExpense"],
+    fallback=lambda r, y: r.combo(y, ["pretax", "-ebit"], allow_na=False), fallback_text="pre-tax income − operating income (Tag Map)", residual=True)
 inp("othnonop", "Other non-operating income (expense)", "flow", "IS", ["OtherNonoperatingIncomeExpense"])
 inp("ni", "Net income (continuing)", "flow", "IS", ["NetIncomeLoss"])  # tags switch to continuing basis when needed
 inp("dil", "Diluted weighted-average shares", "flow", "IS", ["WeightedAverageNumberOfDilutedSharesOutstanding"], unit="shares")
@@ -133,7 +139,8 @@ inp("rpo", "Remaining performance obligations", "instant", "BS", ["RevenueRemain
 inp("dcl", "Increase in contract liabilities (cash flow)", "flow", "CF", ["IncreaseDecreaseInContractWithCustomerLiability", "IncreaseDecreaseInDeferredRevenue"],
     fallback=lambda r, y: r.delta("cl_contract", y), fallback_text="change in the contract-liability balance over the twelve months")
 inp("dwcRaw", "Cash used by changes in operating assets & liabilities", "flow", "CF", ["IncreaseDecreaseInOperatingCapital"],
-    fallback=lambda r, y: r.combo(y, ["ni", "da", "sbc", "-cfo"]), fallback_text="net income + D&A + stock pay − operating cash flow", residual=True)
+    fallback=lambda r, y: r.sum_increase_decrease(y), fallback_text="sum of every IncreaseDecreaseIn… line on the cash flow statement (rule C16 signs)",
+    fallback2=lambda r, y: r.combo(y, ["ni", "da", "sbc", "-cfo"]), fallback2_text="net income + D&A + stock pay − operating cash flow")
 inp("sbc", "Share-based compensation", "flow", "CF", ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"])
 inp("buyb", "Share repurchases", "flow", "CF", ["PaymentsForRepurchaseOfCommonStock"])
 inp("div", "Dividends paid", "flow", "CF", ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"])
@@ -221,6 +228,8 @@ inp("cet1", "CET1 capital ratio", "instant", "BS", ["CommonEquityTierOneCapitalR
 inp("cet1Well", "CET1 well-capitalised minimum", "instant", "BS", ["CommonEquityTierOneCapitalRequiredToBeWellCapitalizedToRiskWeightedAssets",
                                                                   "CommonEquityTierOneCapitalRatioRequiredToBeWellCapitalized"], unit="pure")
 inp("level3", "Level 3 assets (fair value)", "instant", "BS", [])  # read from the 10-K XBRL instance (fair-value hierarchy axis)
+inp("capIntang", "Payments to acquire intangible assets", "flow", "CF", ["PaymentsToAcquireIntangibleAssets"])
+inp("reitTaxable", "REIT taxable income", "flow", "IS", [], untagged=True)  # income taxes note, 10-K only: read from text (rule C9)
 inp("majorCustPct", "Largest customer, share of revenue", "instant", "IS", [], unit="pure")  # 10-K instance, ASC 280 major customers
 inp("largestLinePct", "Largest product line, share of revenue", "instant", "IS", [], unit="pure")  # 10-K revenue table
 # banks / specialty finance
@@ -303,6 +312,65 @@ inp("niTotal", "Net income (incl. discontinued)", "flow", "IS", ["NetIncomeLoss"
 inp("discOps", "Discontinued operations, net of tax", "flow", "IS", DISC_TAGS)
 inp("profitLoss", "Net income incl. NCI", "flow", "IS", ["ProfitLoss"])
 
+
+# ------------------------------------------------------------------------------------------------ Tag Map ----
+# Rule C1: the Flag Library tag first, then the Tag Map sheet's tags for that input, in order. The workbook is the source:
+# every Tag Map row below names the input it feeds; its tags are put first in that input's chain (existing extra tags stay
+# after them). tests/test_tagmap.py fails if a Tag Map row is not mapped.
+TAGMAP_KEYS = {
+    "Revenues": "rev", "Cost of revenue": "cogs", "Gross profit": "gp", "Selling and marketing expense": "sm", "SG&A": "sga",
+    "Research and development expense": "rnd", "Operating income": "ebit", "Non-operating income (expense)": "nonop",
+    "Pre-tax income": "pretax", "Income tax expense": "tax", "Net income": "ni", "Interest expense": "intexp", "Depreciation": "da",
+    "Share-based compensation": "sbc", "Net cash from operating activities": "cfo", "Capital expenditure (gross)": "capex",
+    "Payments to acquire intangible assets": "capIntang", "Changes in operating assets and liabilities": "dwcRaw",
+    "Increase in contract liabilities": "dcl", "Buybacks": "buyb", "Dividends paid": "div", "Acquired in-process R&D expense": "iprdExp",
+    "Acquisitions": "acq", "Accounts receivable, net": "ar", "Allowance for credit losses": "arAllow", "Contract assets": "contractAssets",
+    "Contract liabilities": "cl_contract", "Remaining performance obligations": "rpo", "Inventory, net": "inv", "Other assets": "otherAssets",
+    "Total assets": "ta", "Total liabilities": "tl", "Stockholders' equity": "eq", "Retained earnings": "re", "Cash and cash equivalents": "cash",
+    "Short-term investments": "sti", "Undrawn committed credit facilities": "undrawn", "PP&E, net": "ppe", "PP&E, gross": "ppeg",
+    "Construction in progress": "cip", "Goodwill impairment": "gwImpair", "Restructuring and special charges": "restr",
+    "Gains (losses) on investments": "invGains", "Foreign currency gains (losses)": "fx", "Equity-method income": "eqInc",
+    "Operating lease cost": "leaseCost", "Operating lease liabilities": "leaseLiab", "Pension funded status": "pensionFunded",
+    "Litigation accrual / possible loss": "lossAcc", "Guarantees (maximum exposure)": "guarantees", "Valuation allowance change": "vaChg",
+    "Contingent consideration change": "contingentChg", "Related-party payments": "relParty", "Diluted weighted-average shares": "dil",
+    # rows that cover several inputs or have no tags of their own
+    "Current assets / current liabilities": None, "Debt": None, "Debt maturing within 24 months": None, "Goodwill / intangible assets": None,
+    "Comparable sales growth": None,
+}
+TAGMAP_MULTI = {"Current assets / current liabilities": {"AssetsCurrent": "ca", "LiabilitiesCurrent": "cl"},
+                "Goodwill / intangible assets": {"Goodwill": "goodwill", "IntangibleAssetsNetExcludingGoodwill": "intang", "FiniteLivedIntangibleAssetsNet": "intang"}}
+READ_BEFORE_ZERO = {}
+
+
+def _apply_tag_map():
+    import json as _json
+    from pathlib import Path as _P
+    try:
+        lib = _json.loads((_P(__file__).resolve().parent / "data" / "library.json").read_text())
+    except Exception:
+        return []
+    unmapped = []
+    for row in lib.get("tagMap", []):
+        name = row["input"]
+        if name not in TAGMAP_KEYS:
+            unmapped.append(name)
+            continue
+        if name in TAGMAP_MULTI:
+            for tag, key in TAGMAP_MULTI[name].items():
+                if key in INPUTS and tag not in INPUTS[key].tags:
+                    INPUTS[key].tags.insert(0, tag)
+            continue
+        key = TAGMAP_KEYS[name]
+        if not key or key not in INPUTS:
+            continue
+        spec = INPUTS[key]
+        spec.tags[:] = list(dict.fromkeys(list(row["tags"]) + list(spec.tags)))
+        if row.get("readBeforeZero"):
+            READ_BEFORE_ZERO[key] = row["readBeforeZero"]
+    return unmapped
+
+
+TAGMAP_UNMAPPED = _apply_tag_map()
 
 # Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
 CORE = {"rev", "ar", "ppe", "ta", "tl", "ltd", "eq", "eqTotal", "dil", "sharesOut", "ni", "cfo", "ca", "cl", "cash", "pretax", "tax", "ebit"}
@@ -390,6 +458,7 @@ class Resolver:
         self.lines_total = revenue_lines_total  # $M, latest fiscal year only
         self._cache = {}
         self._busy = set()  # inputs being resolved right now: a fallback can never call itself again (cogs ↔ gp)
+        self._cycle = 0  # count of loop hits; a miss caused by a loop is never cached or counted as a zero part
         self.fy_ends = self._fiscal_year_ends()          # fiscal year-ends from 10-K annual values
         self.period_ends = self._period_ends()           # TTM period ends, oldest → newest (up to 5)
         self.years = [_d(e).year for e in self.period_ends]
@@ -400,9 +469,14 @@ class Resolver:
         self.used_tags = set()
         self.alerts = {}  # rule C2 tag-chain alerts: (input, year) -> text
         self.extra = {}  # values read from the 10-K XBRL instance: {input: {period end: value in units}}
+        self.text_values = {}  # rule C9: {(input, year): Value read from filing text by the AI reader}
 
     # ---------------- raw access ----------------
     def _units(self, concept, unit):
+        if ":" in concept:  # company (extension) tag found by label (rule C1)
+            ns, c = concept.split(":", 1)
+            node = self.facts.get("facts", {}).get(ns, {}).get(c)
+            return node["units"].get(unit, []) if node else []
         for ns in ("us-gaap", "ifrs-full", "dei"):
             node = self.facts.get("facts", {}).get(ns, {}).get(concept)
             if node and unit in node.get("units", {}):
@@ -472,7 +546,23 @@ class Resolver:
         if not latest:
             return []
         L = _d(latest)
-        return [_yago(L, n).isoformat() for n in (4, 3, 2, 1, 0)]
+        # every period end reported in a 10-Q or 10-K (used to snap each year's end date: 7 days, or 45 after a fiscal-year change)
+        ends = set()
+        for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss", "Assets"):
+            for k, e in list(self._entries(c, "USD", "flow").items()) + list(self._entries(c, "USD", "instant").items()):
+                if e.get("form", "").startswith(("10-Q", "10-K")):
+                    ends.add(e["end"])
+        out = []
+        for n in (4, 3, 2, 1, 0):
+            t = _yago(L, n)
+            near = sorted(ends, key=lambda e: abs((_d(e) - t).days))
+            if n == 0 or not near or abs((_d(near[0]) - t).days) <= 7:
+                out.append(t.isoformat() if n else latest)
+            elif abs((_d(near[0]) - t).days) <= 45:
+                out.append(near[0])  # rule B1: fiscal-year change — nearest quarter-end within 45 days, labelled with its own date
+            else:
+                out.append(t.isoformat())
+        return out
 
     @staticmethod
     def _near(a, b, tol=10):
@@ -642,13 +732,16 @@ class Resolver:
         if key in self._cache:
             return self._cache[key]
         if key in self._busy:  # a fallback chain came back to an input it is already resolving
+            self._cycle += 1
             return None
         self._busy.add(key)
+        c0 = self._cycle
         try:
             res = self._get(name, year)
         finally:
             self._busy.discard(key)
-        self._cache[key] = res
+        if res is not None or self._cycle == c0:  # a miss caused by a loop is not a fact: do not cache it
+            self._cache[key] = res
         return res
 
     def _get(self, name, year):
@@ -687,8 +780,15 @@ class Resolver:
                         val, parts = out
                         res = Value(val, "Derived", True, parts, "", "", end, ("Derived (residual): " if rr else "Derived: ") + (t or ""))
                         break
-            if res is None and name in EVENT and self.appeared_recently(name):  # rule C7
-                res = Value(0.0, "Not reported", False, [], "", "", end, "Not reported this period — counts as 0 (rule C7)", zero=True)
+            if res is None and (name, year) in self.text_values:  # rule C9: read from the filing text, with its quote
+                res = self.text_values[(name, year)]
+            if res is None and name == "intexp" and self._no_debt(year):  # rule C14
+                res = Value(0.0, "No debt", False, [], "", "", end, "No debt and no interest line: interest = 0 (rule C14)", zero=True)
+            if res is None and name in EVENT:  # rule C7
+                if self.appeared_recently(name):
+                    res = Value(0.0, "Not reported", False, [], "", "", end, "Not reported this period — counts as 0 (rule C7)", zero=True)
+                else:
+                    res = Value(0.0, "None reported (5 years)", False, [], "", "", end, "None reported (5 years): counts as 0 (rule C7)", zero=True)
         return res
 
     def _extra_value(self, name, end):
@@ -703,6 +803,51 @@ class Resolver:
             return Value(vals[fye] / self._scale(spec), "10-K XBRL instance", False, [], "10-K", "", fye,
                          f"Includes {fy} 10-K data (10-K table; rule B11)", True, fy)
         return None
+
+    def _no_debt(self, year):
+        for n in ("ltd", "ltdCur", "ltdNon", "stb"):
+            if n in INPUTS:
+                v = self.get(n, year)
+                if v is not None and v.val:
+                    return False
+        return not any(self.appeared_recently(n) for n in ("ltd", "stb") if n in INPUTS)
+
+    def company_line(self, year, name, label_re):
+        """Rule C1: a company (extension) tag whose label matches, used when no standard tag has a value. Labelled 'Company tag'."""
+        spec = INPUTS[name]
+        end = self.end_of.get(year)
+        if not end:
+            return None
+        for ns, concepts in self.facts.get("facts", {}).items():
+            if ns in ("us-gaap", "ifrs-full", "dei", "srt"):
+                continue
+            for c, node in concepts.items():
+                lab = (node.get("label") or c)
+                if re.search(label_re, lab, re.I) and re.search(r"expense|cost", lab + c, re.I) and spec.unit in node.get("units", {}):
+                    r = self._flow_at(f"{ns}:{c}", spec.unit, end) if spec.kind == "flow" else self._balance_at(f"{ns}:{c}", spec.unit, end)
+                    if r:
+                        self.used_tags.add(f"{ns}:{c}")
+                        return r[0] / self._scale(spec), [f"Company tag {ns}:{c} ({lab})"]
+        return None
+
+    def sum_increase_decrease(self, year):
+        """Rule C16: cash used by working capital = Σ IncreaseDecrease lines, assets with their sign, liabilities reversed."""
+        end = self.end_of.get(year)
+        if not end:
+            return None
+        total, parts = 0.0, []
+        liab = re.compile(r"Payable|Liabilit|Accrued|Deferred(Revenue|Income)|ContractWithCustomerLiability|Deposits|Taxes(Payable)?$|Reserve", re.I)
+        skip = re.compile(r"OperatingCapital|OperatingAssets$|OperatingLiabilities$|OperatingAssetsAndLiabilities|Restricted", re.I)
+        for c in self.facts.get("facts", {}).get("us-gaap", {}):
+            if not c.startswith("IncreaseDecreaseIn") or skip.search(c):
+                continue
+            r = self._flow_at(c, "USD", end)
+            if r:
+                total += (-r[0] if liab.search(c) else r[0])
+                parts.append(c)
+        if len(parts) < 2:
+            return None
+        return total / 1e6, parts
 
     def delta(self, name, year):
         """Change in a balance over the twelve months (used as a 'Derived' fallback)."""
@@ -768,8 +913,11 @@ class Resolver:
         for t in terms:
             neg, opt = t.startswith("-"), t.endswith("?")
             n = t.strip("-?")
+            c0 = self._cycle
             v = self.get(n, year)
             if v is None:
+                if self._cycle > c0:  # missing only because a fallback came back to it: never a zero part
+                    return None
                 if opt or (allow_na and self.missing_reason(n) == "na"):
                     continue
                 return None

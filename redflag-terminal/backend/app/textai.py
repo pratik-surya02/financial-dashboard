@@ -193,8 +193,8 @@ Rules:
    "status":"G|Y|R|GREY", "quote":"...", "doc":"D1", "calc":"...", "summary":"one plain sentence"}]}"""
 
 
-def _call_claude(prompt, key, max_tokens=4000):
-    body = json.dumps({"model": MODEL, "max_tokens": max_tokens, "temperature": 0, "system": SYSTEM,
+def _call_claude(prompt, key, max_tokens=4000, system=None):
+    body = json.dumps({"model": MODEL, "max_tokens": max_tokens, "temperature": 0, "system": system or SYSTEM,
                        "messages": [{"role": "user", "content": prompt}]}).encode()
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
         "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
@@ -205,9 +205,9 @@ def _call_claude(prompt, key, max_tokens=4000):
     return json.loads(m.group(0)) if m else {"flags": []}
 
 
-def _call_gemini(prompt, key, model, max_tokens=4000):
+def _call_gemini(prompt, key, model, max_tokens=4000, system=None):
     """Gemini generateContent with JSON output. Free-tier keys allow a few requests a minute: on HTTP 429 wait and retry."""
-    body = json.dumps({"system_instruction": {"parts": [{"text": SYSTEM}]},
+    body = json.dumps({"system_instruction": {"parts": [{"text": system or SYSTEM}]},
                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}).encode()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -228,8 +228,8 @@ def _call_gemini(prompt, key, model, max_tokens=4000):
     return json.loads(m.group(0)) if m else {"flags": []}
 
 
-def _ask(prov, prompt, key, model):
-    return _call_gemini(prompt, key, model) if prov == "gemini" else _call_claude(prompt, key)
+def _ask(prov, prompt, key, model, system=None):
+    return _call_gemini(prompt, key, model, system=system) if prov == "gemini" else _call_claude(prompt, key, system=system)
 
 
 def _norm(s):
@@ -261,45 +261,14 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
     t0 = time.time()
     filings = filings_list(sub)
     rules = {r["flag"]: r for r in text_rules}
+    rules_by_id = {i: r for r in text_rules for i in r.get("ids", [])}
     windows = {y: window_filings(filings, e) for y, e in zip(years, period_ends)}
     events = {y: events_8k(w[2], cik) for y, w in windows.items()}
     if not key or not flags:
         return {}, events, "AI reader off (no ANTHROPIC_API_KEY or GEMINI_API_KEY set)" if not key else "no text flags selected"
 
-    need_991 = any(_rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
-
-    def docs_for(y):
-        tenk, tenq, eightk, late = windows[y]
-        jobs = []
-        if tenk:
-            jobs.append(("10-K", tenk, None))
-        if tenq:
-            jobs.append(("10-Q", tenq, None))
-        keep = [f for f in eightk if set((f.get("items") or "").split(",")) - {"9.01", "2.02", "7.01", "5.07", ""}]
-        for f in keep[:8]:
-            jobs.append(("8-K", f, None))
-        if need_991:
-            er = [f for f in eightk if "2.02" in (f.get("items") or "")]
-            if er:
-                jobs.append(("8-K Ex.99.1", er[0], "991"))
-        return jobs
-
-    texts = {}
-
-    def fetch(job):
-        label, f, kind = job
-        k = (f["accessionNumber"], kind)
-        if k in texts:
-            return
-        try:
-            t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
-            texts[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
-        except Exception:
-            texts[k] = None
-
-    all_jobs = {y: docs_for(y) for y in years}
-    with cf.ThreadPoolExecutor(max_workers=6) as ex:
-        list(ex.map(fetch, [j for js in all_jobs.values() for j in js]))
+    need_991 = any("Non-GAAP" in (rule_of(f["id"], rules_by_id) or {}).get("flag", "") or _rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
+    all_jobs, texts = gather(cik, sub, years, period_ends, need_991)
 
     def run_year(y):
         docs = []
@@ -316,14 +285,14 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         packs, prompt_parts = {}, []
         for f in flags:
             sp = specs[f["id"]]
-            rid = _rule_for(sp.what)
-            rule = rules.get(rid) if rid else None
+            rule = rule_of(f["id"], rules_by_id) or (rules.get(_rule_for(sp.what)) if _rule_for(sp.what) else None)
+            rid = rule["flag"] if rule else None
             ps = retrieve(docs, f, sp.what, rule)
             packs[f["id"]] = (rid, ps)
             prompt_parts.append(json.dumps({
                 "id": f["id"], "flag": f["name"], "needs": sp.what, "formula": f["formula"], "inputs": f.get("inputs", ""),
                 "green": f["g"], "yellow": f["y"], "red": f["r"],
-                "rule": ({"where": rule["where"], "extract": rule["extract"], "colour": rule["colour"], "grey": rule.get("grey", "")} if rule else None),
+                "rule": ({"where": rule["where"], "extract": rule["extract"], "when_grey": rule.get("grey", "")} if rule else None),
                 "passages": [{"doc": p["doc"], "text": p["text"]} for p in ps]}, ensure_ascii=False))
         if cpath.exists():
             ans = json.loads(cpath.read_text())
@@ -346,8 +315,11 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             ptext = _norm(" \n ".join(p["text"] for p in ps))
             read_list = ", ".join(d["label"] for d in docs)
             base = {"sections": f"AI reader ({model}) over: {read_list}", "rule": rid}
+            rule = rules.get(rid) if rid else None
             if not a.get("found"):
-                if rid in ABSENT_GREEN:
+                if rule and re.search(r"Not applicable if", rule.get("grey", ""), re.I):
+                    res[f["id"]] = {**base, "status": "NA", "reason": "na", "detail": f"Not applicable: {rule['grey']}"}
+                elif (rule and rule.get("neverGrey")) or rid in ABSENT_GREEN:
                     res[f["id"]] = {**base, "status": "G", "value": 0 if "count" in (a.get("unit") or "count") else None, "unit": "count",
                                     "detail": "None disclosed in the filings read for this window (the rule treats no disclosure as none)."}
                 else:
@@ -412,6 +384,138 @@ def grade_text(flag, val, model_status=None):
     if r is None or ok(r) or (g and y):
         return "R"
     return None
+
+
+_TEXTS = {}
+
+
+def rule_of(fid, rules_by_id):
+    return rules_by_id.get(fid)
+
+
+def gather(cik, sub, years, period_ends, need_991=False):
+    """Documents for each year window (rule B12 / T3), fetched in parallel and memoised per process."""
+    filings = filings_list(sub)
+    windows = {y: window_filings(filings, e) for y, e in zip(years, period_ends)}
+    all_jobs = {}
+    for y in years:
+        tenk, tenq, eightk, late = windows[y]
+        jobs = []
+        if tenk:
+            jobs.append(("10-K", tenk, None))
+        if tenq:
+            jobs.append(("10-Q", tenq, None))
+        keep = [f for f in eightk if set((f.get("items") or "").split(",")) - {"9.01", "2.02", "7.01", "5.07", ""}]
+        for f in keep[:8]:
+            jobs.append(("8-K", f, None))
+        if need_991:
+            er = [f for f in eightk if "2.02" in (f.get("items") or "")]
+            if er:
+                jobs.append(("8-K Ex.99.1", er[0], "991"))
+        all_jobs[y] = jobs
+
+    def fetch(job):
+        label, f, kind = job
+        k = (f["accessionNumber"], kind)
+        if k in _TEXTS:
+            return
+        try:
+            t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
+            _TEXTS[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
+        except Exception:
+            _TEXTS[k] = None
+
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(fetch, [j for js in all_jobs.values() for j in js]))
+    return all_jobs, _TEXTS
+
+
+def _docs(cik, jobs, texts):
+    docs = []
+    for n, (label, f, kind) in enumerate(jobs, 1):
+        t = texts.get((f["accessionNumber"], kind))
+        if t:
+            docs.append({"id": f"D{n}", "label": f"{label} filed {f['filingDate']}" + (f" (items {f.get('items')})" if label == "8-K" else ""),
+                         "src": {"form": label, "filed": f["filingDate"], "url": sec.filing_url(cik, f["accessionNumber"], f["primaryDocument"])},
+                         "chunks": _chunks(t)})
+    return docs
+
+
+INPUT_SYSTEM = """You read SEC filings to find single numeric inputs that are not tagged in XBRL (rule C9 of the rulebook).
+For each requested input you get its name, whether it is a twelve-month flow or a balance on a date, where the rulebook says
+to read, and passages copied from the filings for one window.
+Rules: use only the passages; copy the exact sentence or table row you used into "quote" (verbatim, at most 60 words);
+give the value in US$ millions with its natural sign (expenses and payments as positive amounts); for a flow give the amount
+for the twelve months ending on the window's end date, or for the fiscal year if only an annual figure is stated (then set
+"annual": true); for a balance give the amount on the end date or the latest date stated. If the passages state that the
+item is zero or none, return 0 with that sentence. If you cannot find it, "found": false. Never estimate.
+Answer with JSON only: {"inputs":[{"key":..., "found":true|false, "value":number|null, "annual":true|false, "as_of":"YYYY-MM-DD"|null,
+"quote":"...", "doc":"D1"}]}"""
+
+
+def read_inputs(cik, ticker, sub, years, period_ends, needs, labels, where, fin, deadline_s=120):
+    """Rule C9: read untagged numeric inputs from the filing text. needs: {year: [input key]}; labels: {key: (label, kind)};
+    where: {key: 'where to read'}. Returns {(key, year): {"val", "quote", "src", "annual"}}."""
+    prov, key, model = provider()
+    if not key or not any(needs.values()):
+        return {}
+    t0 = time.time()
+    all_jobs, texts = gather(cik, sub, years, period_ends)
+    out = {}
+
+    def run_year(y):
+        keys = needs.get(y) or []
+        docs = _docs(cik, all_jobs.get(y, []), texts)
+        if not keys or not docs:
+            return y, {}
+        end = period_ends[years.index(y)]
+        sig = hashlib.sha1(json.dumps([VERSION, "inputs", model, [d["label"] for d in docs], sorted(keys)]).encode()).hexdigest()
+        cpath = CACHE / f"{ticker}_{y}_in_{sig}.json"
+        packs, parts = {}, []
+        for k in keys:
+            lab, kind = labels[k]
+            fake = {"name": lab, "inputs": where.get(k, ""), "formula": ""}
+            ps = retrieve(docs, fake, lab, {"extract": where.get(k, "")}, k=4, budget=5000)
+            packs[k] = ps
+            parts.append(json.dumps({"key": k, "input": lab, "type": "twelve-month flow" if kind == "flow" else f"balance on {end}",
+                                     "where": where.get(k, ""), "passages": ps}, ensure_ascii=False))
+        if cpath.exists():
+            ans = json.loads(cpath.read_text())
+        else:
+            if time.time() - t0 > deadline_s:
+                return y, {}
+            head = (f"Window: twelve months ending {end}. Documents: " + "; ".join(f"{d['id']} = {d['label']}" for d in docs)
+                    + f"\nCompany figures ($M): {json.dumps(fin.get(y, {}))}\n\nInputs:\n")
+            try:
+                ans = _ask_inputs(prov, head + "\n".join(parts), key, model)
+                cpath.write_text(json.dumps(ans))
+            except Exception:
+                return y, {}
+        docmap = {d["id"]: d for d in docs}
+        res = {}
+        scale = max([abs(v) for v in (fin.get(y) or {}).values() if isinstance(v, (int, float))] or [0])
+        for a in ans.get("inputs", []):
+            k = a.get("key")
+            if k not in packs or not a.get("found") or not isinstance(a.get("value"), (int, float)):
+                continue
+            ptext = _norm(" \n ".join(p["text"] for p in packs[k]))
+            if not quote_ok(a.get("quote", ""), ptext):
+                continue
+            v = float(a["value"])
+            if scale and abs(v) > 5 * scale:  # rule T4 sanity check: cannot be larger than the totals it belongs to
+                continue
+            d = docmap.get(a.get("doc")) or (docmap.get(packs[k][0]["doc"]) if packs[k] else None)
+            res[(k, y)] = {"val": v, "quote": a["quote"], "src": d["src"] if d else None, "annual": bool(a.get("annual")), "asOf": a.get("as_of")}
+        return y, res
+
+    with cf.ThreadPoolExecutor(max_workers=3) as ex:
+        for y, res in ex.map(run_year, years):
+            out.update(res)
+    return out
+
+
+def _ask_inputs(prov, prompt, key, model):
+    return _ask(prov, prompt, key, model, system=INPUT_SYSTEM)
 
 
 def sp_what(specs, f):
