@@ -253,6 +253,14 @@ class Calc:
                 raise Missing(n, y, "small")
 
 
+def _is_ratio(C, spec, y):
+    try:
+        b, raw = spec.f(C, y - 1), C.v(spec.base[0], y - 1)
+    except Exception:
+        return False
+    return abs(b - raw) > 1e-9 * max(1.0, abs(raw))
+
+
 # ======================================================================================= thresholds ====
 _NUM = r"([+\-−]?\d+(?:\.\d+)?)"
 _COND = re.compile(r"(≤|≥|<|>)\s*" + _NUM)
@@ -379,9 +387,12 @@ def evaluate(flag, C: Calc, years, text_results, custom=None):
             if spec.test == "L":
                 val = spec.f(C, y)
             else:
-                if spec.base:
-                    C.small_base(spec.base, y)
                 a, b = spec.f(C, y), spec.f(C, y - 1)
+                # Rule C10 small base applies to the prior-year amount of the item that grows. When the flag tracks the
+                # change in a ratio (amortisation rate, reserve ÷ revenue), the item that grows is the ratio itself,
+                # which is not a dollar amount; a zero prior ratio is handled below ("nm").
+                if spec.base and not _is_ratio(C, spec, y):
+                    C.small_base(spec.base, y)
                 if spec.test == "REL":
                     if b == 0:
                         raise Missing(spec.base[0] if spec.base else "base", y, "nm")
