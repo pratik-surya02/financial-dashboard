@@ -349,12 +349,17 @@ def quote_ok(quote, docs_text):
     if len(segs) > 1 and all(x in docs_text for x in segs) and sum(len(x.split()) for x in segs) >= 6:
         return True  # an ellipsis joins exact pieces of the filing
     words = q.split()
-    if len(words) < 8:
+    if len(words) < 4:
         return False
-    run = any(" ".join(words[i:i + 8]) in docs_text for i in range(len(words) - 7))
     pad = f" {docs_text} "
     share = sum(1 for w in set(words) if f" {w} " in pad) / len(set(words))
-    return run and share >= 0.9
+    if len(words) >= 8 and any(" ".join(words[i:i + 8]) in docs_text for i in range(len(words) - 7)) and share >= 0.9:
+        return True
+    # Table rows and lightly re-spaced sentences: every figure in the quote is in the filing, a 4-word run is exact,
+    # and 85% of the words are there.
+    nums = [w for w in set(words) if re.search(r"\d", w)]
+    run4 = any(" ".join(words[i:i + 4]) in docs_text for i in range(len(words) - 3))
+    return bool(nums) and all(f" {n} " in pad for n in nums) and run4 and share >= 0.85
 
 
 # ---------------------------------------------------------------------------------------------- entry point ----
@@ -501,7 +506,8 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             quote = (a.get("quote") or "").strip()
             if not (quote_ok(quote, ptext) or in_filings(quote)):
                 res[f["id"]] = {**base, "status": "GREY", "reason": "text",
-                                "detail": "Needs filing text: the AI answer could not be matched to a sentence in the filing, so it was not used."}
+                                "detail": "Needs filing text: the AI answer could not be matched to a sentence in the filing, so it was not used.",
+                                "unmatchedQuote": quote[:300]}
                 continue
             val = a.get("value")
             val = float(val) if isinstance(val, (int, float)) else None
