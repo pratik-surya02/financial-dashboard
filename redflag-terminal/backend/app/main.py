@@ -591,6 +591,26 @@ def debug_ai(chars: int = 0, model: str | None = None, think: int | None = None)
         return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "error": f"{type(e).__name__}: {e}"}
 
 
+@app.get("/api/v1/debug/passages/{ticker}")
+def debug_passages(ticker: str, flag: str, end: str):
+    """The passages the AI reader would get for one [TEXT] flag in the window ending `end` (YYYY-MM-DD)."""
+    _, info = _lookup(ticker.strip().upper())
+    cik = info["cik"]
+    sub = sec.submissions(cik)
+    f = next(x for x in engine.FLAGS if x["id"] == flag)
+    sp = engine.SPEC_OF[flag]
+    rules = engine.LIB.get("textRules", [])
+    by_id = {i: r for r in rules for i in r.get("ids", [])}
+    rule = by_id.get(flag) or next((r for r in rules if r["flag"] == textai._rule_for(sp.what)), None)
+    jobs, texts = textai.gather(cik, sub, [0], [end])
+    docs = textai._docs(cik, jobs[0], texts)
+    kws, phrases = textai._keywords(f, sp.what, rule)
+    ps = textai.retrieve(docs, f, sp.what, rule)
+    return {"docs": [{"id": d["id"], "label": d["label"], "chunks": len(d["chunks"]), "chars": sum(len(c) for c in d["chunks"])} for d in docs],
+            "what": sp.what, "rule": rule, "keywords": kws, "phrases": phrases,
+            "passages": [{"doc": p["doc"], "text": p["text"][:700]} for p in ps]}
+
+
 @app.get("/api/v1/debug/progress")
 def debug_progress():
     return {"stages": list(progress.LOG)}
