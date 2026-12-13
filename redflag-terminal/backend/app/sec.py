@@ -93,6 +93,30 @@ def companyfacts(cik: str) -> dict:
     return _get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", ttl=6 * 3600)
 
 
+def merge_facts(old: dict, new: dict) -> dict:
+    """Two registrants' companyfacts as one history (predecessor + successor after a reorganisation)."""
+    out = {"cik": new.get("cik") or old.get("cik"), "entityName": new.get("entityName") or old.get("entityName"), "facts": {}}
+    for src in (old, new):
+        for ns, concepts in (src.get("facts") or {}).items():
+            dst = out["facts"].setdefault(ns, {})
+            for c, node in concepts.items():
+                d = dst.setdefault(c, {"label": node.get("label"), "units": {}})
+                for u, rows in (node.get("units") or {}).items():
+                    d["units"].setdefault(u, []).extend(rows)
+    return out
+
+
+def merge_subs(a: dict, b: dict) -> dict:
+    """Two filing indexes as one list, newest first."""
+    ra, rb = a["filings"]["recent"], b["filings"]["recent"]
+    keys = [k for k in ra if k in rb]
+    rows = [{k: r[k][i] for k in keys} for r in (ra, rb) for i in range(len(r.get("form", [])))]
+    rows.sort(key=lambda x: (x.get("filingDate") or "", x.get("acceptanceDateTime") or ""), reverse=True)
+    out = dict(a)  # predecessor's profile (SIC history), combined filing list
+    out["filings"] = {"recent": {k: [x.get(k) for x in rows] for k in keys}}
+    return out
+
+
 def predecessor_cik(ticker: str, name: str, current: str):
     """When the CIK the ticker maps to has no 10-K yet (a new holding company after a reorganisation, e.g. a successor
     issuer), find the registrant that files the 10-Ks under the same ticker through EDGAR full-text search.

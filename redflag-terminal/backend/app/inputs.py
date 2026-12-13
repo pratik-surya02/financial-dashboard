@@ -84,7 +84,8 @@ inp("nonop", "Non-operating income (expense)", "flow", "IS", ["NonoperatingIncom
     fallback=lambda r, y: r.combo(y, ["pretax", "-ebit"], allow_na=False), fallback_text="pre-tax income − operating income (Tag Map)", residual=True)
 inp("othnonop", "Other non-operating income (expense)", "flow", "IS", ["OtherNonoperatingIncomeExpense"])
 inp("ni", "Net income (continuing)", "flow", "IS", ["NetIncomeLoss"])  # tags switch to continuing basis when needed
-inp("dil", "Diluted weighted-average shares", "flow", "IS", ["WeightedAverageNumberOfDilutedSharesOutstanding"], unit="shares")
+inp("dil", "Diluted weighted-average shares", "flow", "IS", ["WeightedAverageNumberOfDilutedSharesOutstanding",
+                                                            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"], unit="shares")
 inp("eps", "Diluted EPS", "flow", "IS", ["EarningsPerShareDiluted"], unit="USD/shares")
 inp("cfo", "Operating cash flow (continuing)", "flow", "CF", ["NetCashProvidedByUsedInOperatingActivities"])
 inp("capex", "Capex (gross)", "flow", "CF", ["PaymentsToAcquirePropertyPlantAndEquipment"])
@@ -133,11 +134,13 @@ inp("re", "Retained earnings", "instant", "BS", ["RetainedEarningsAccumulatedDef
 inp("ltd", "Long-term debt (total, incl. current)", "instant", "BS", ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
                                                                     "DebtLongtermAndShorttermCombinedAmount", "DebtInstrumentCarryingAmount",
                                                                     "LongTermDebtAndFinanceLeaseObligations", "SeniorLongTermNotes", "DebtAndCapitalLeaseObligations"],
-    fallback=lambda r, y: r.combo(y, ["ltdCur", "ltdNon"], allow_na=True), fallback_text="current + non-current long-term debt",
+    fallback=lambda r, y: r.combo(y, ["ltdNon", "ltdCur?"], allow_na=True), fallback_text="non-current + current long-term debt",
     fallback2=lambda r, y: r.company_line(y, "ltd", r"long[- ]term debt|total debt|borrowings", need_word=None, prefer=r"total|consolidated"),
     fallback2_text="Company tag: the company's own long-term debt line (rule C1)")
 inp("ltdCur", "Long-term debt, current", "instant", "BS", ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"])
-inp("ltdNon", "Long-term debt, non-current", "instant", "BS", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"])
+inp("ltdNon", "Long-term debt, non-current", "instant", "BS", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
+                                                             "LongTermDebtAndFinanceLeasesObligationsNoncurrent", "OtherLongTermDebtNoncurrent",
+                                                             "LongTermNotesPayable", "SeniorNotesNoncurrent"])
 inp("stb", "Short-term borrowings / commercial paper", "instant", "BS", ["ShortTermBorrowings", "CommercialPaper", "DebtCurrent"])
 inp("cl_contract", "Contract liabilities (deferred revenue), total", "instant", "BS", ["ContractWithCustomerLiability"],
     fallback=lambda r, y: r.combo(y, ["clc", "clnc"], allow_na=True), fallback_text="current + non-current contract liabilities")

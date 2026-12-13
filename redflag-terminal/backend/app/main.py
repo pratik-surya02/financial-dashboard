@@ -247,8 +247,10 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
     registrant_note = None
     if not sec.latest_filing(sub, forms=("10-K", "10-K/A", "10-KT")):
         pred, pname = sec.predecessor_cik(ticker, sub.get("name") or info.get("name"), cik)
-        if pred:  # e.g. a new holding company with no 10-K yet: use the registrant that files the 10-Ks and 10-Qs
-            cik, sub = pred, sec.submissions(pred)
+        if pred:  # e.g. a new holding company with no 10-K yet: history from the registrant that filed the 10-Ks, plus the new one's filings
+            succ_cik, succ_sub = cik, sub
+            cik = pred
+            sub = sec.merge_subs(sec.submissions(pred), succ_sub)
             registrant_note = (f"The SEC maps {ticker} to a registrant with no 10-K yet (for example a new holding company); "
                                f"figures come from {pname}, which files the 10-K and 10-Q reports.")
     forms_ = (sub.get("filings", {}).get("recent", {}) or {}).get("form", [])
@@ -262,6 +264,11 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
     if not filing:
         raise HTTPException(422, f"No annual report (10-K / 20-F) found for {ticker}.")
     facts = sec.companyfacts(cik)
+    if registrant_note:
+        try:
+            facts = sec.merge_facts(facts, sec.companyfacts(succ_cik))
+        except Exception:
+            pass
     anchor = sic_anchor(sub.get("sic"))
 
     # ---- Step 1: revenue split, locked per 10-K so every user sees the same tags ----

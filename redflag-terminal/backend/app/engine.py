@@ -178,7 +178,7 @@ class Calc:
         a, b = self.oa(y), self.oa(y - 1)
         rev = self.r.get("rev", y - 1)
         ta = self.r.get("ta", y - 1)
-        if b <= 0 or (rev and abs(b) < 0.01 * abs(rev.val) and (not ta or abs(b) < 0.01 * abs(ta.val))):
+        if b <= 0 or (rev and abs(b) < 0.01 * abs(rev.val) and (not ta or abs(b) < 0.01 * abs(ta.val))):  # both tests (C10)
             raise Missing("otherAssets", y, "small")
         return (a / b - 1) * 100
 
@@ -199,9 +199,11 @@ class Calc:
         try:
             ltd = self._get("ltd", y)
         except Missing as m:
-            if m.reason not in ("na",):
+            # no long-term debt line in five years of filings (directly or as its parts) → the company has none (rule C14)
+            if m.reason == "na" or not any(self.r.appeared_recently(n) for n in ("ltd", "ltdNon", "ltdCur")):
+                ltd = 0.0
+            else:
                 raise
-            ltd = 0.0
         return ltd + self.o("stb", y)
 
     def noa(self, y):
@@ -243,12 +245,11 @@ class Calc:
         for n in names:
             spec = INPUTS[n]
             start = self.v(n, y - 1)
-            ref_name = "ta" if spec.scope == "BS" else "rev"
-            try:
-                ref = self.r.get(ref_name, y - 1)
-            except Exception:
-                ref = None
-            if ref is not None and ref.val and abs(start) < 0.01 * abs(ref.val):
+            # Rule C10: the starting amount is small only if it is under 1% of revenue AND under 1% of total assets
+            # (a bank's loan allowance is far below 1% of a multi-trillion balance sheet but not small).
+            refs = [self.r.get(k, y - 1) for k in ("rev", "ta")]
+            refs = [abs(r.val) for r in refs if r is not None and r.val]
+            if refs and all(abs(start) < 0.01 * r for r in refs):
                 raise Missing(n, y, "small")
 
 
