@@ -165,7 +165,12 @@ def get_quote(ticker: str):
 def analyze_get(ticker: str, mode: str = "fast", view: str = "full"):
     """mode=fast (figures, default) or full (with filing text). view=summary returns a short diagnostic summary."""
     req = AnalyzeRequest(ticker=ticker)
-    d = analyze_full(req) if mode == "full" else analyze(req)
+    try:
+        d = analyze_full(req) if mode == "full" else analyze(req)
+    except HTTPException as e:
+        if view == "summary":  # diagnostic view: return the reason with HTTP 200
+            return {"ticker": ticker.upper(), "error": e.detail, "status": e.status_code}
+        raise
     return _summary(json.loads(json.dumps(d, default=str))) if view == "summary" else d
 
 
@@ -359,6 +364,12 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
     C = engine.Calc(R)
     results = {f["id"]: engine.evaluate(f, C, years, text_results, thresholds.get(f["id"])) for f in sel["flags"] if f["id"] not in text_ids}
 
+    if mode != "full":  # step 1: an input missing from XBRL may still be in the filing text → pending, not Grey yet
+        for res_ in results.values():
+            for y in years:
+                r_ = res_["years"][y]
+                if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and r_.get("inputKey") in engine.INPUTS and r_.get("inputKey") not in CORE:
+                    res_["years"][y] = {**r_, "status": "PENDING", "detail": f"{r_.get('input')} is not in the XBRL data; reading the filing text for it…"}
     # ---- Rule C9 inputs to read: untagged numeric inputs that left a calculated flag Grey ----
     needs = {}
     for fid, res_ in results.items():

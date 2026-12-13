@@ -66,13 +66,19 @@ def submissions(cik: str) -> dict:
     keys = [k for k in ("accessionNumber", "filingDate", "reportDate", "acceptanceDateTime", "form", "items", "primaryDocument", "size") if k in rec]
     rows = [{k: rec[k][i] for k in keys} for i in range(len(rec.get("form", []))) if rec["form"][i] in KEEP_FORMS]
     n_annual = sum(1 for r in rows if r["form"] in ANNUAL)
-    for f in (raw.get("filings", {}).get("files") or [])[:6]:
-        if n_annual >= 4:
+    from datetime import date as _date, timedelta as _td
+    need_back = (_date.today() - _td(days=int(4.4 * 365))).isoformat()  # Year 1 window + one prior year
+    for f in (raw.get("filings", {}).get("files") or [])[:10]:
+        oldest = min((r.get("filingDate") or "9999") for r in rows) if rows else "9999"
+        if n_annual >= 4 and oldest <= need_back:
             break
         try:
             page = _get("https://data.sec.gov/submissions/" + f["name"], ttl=7 * 86400)
         except Exception:
             break
+        if not page.get("form"):
+            continue
+        oldest = min(oldest, min(page.get("filingDate") or ["9999"]))
         for i in range(len(page.get("form", []))):
             if page["form"][i] in KEEP_FORMS:
                 rows.append({k: (page.get(k) or [None] * (i + 1))[i] for k in keys})

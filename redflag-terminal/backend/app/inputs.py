@@ -54,7 +54,7 @@ def inp(name, label, kind, scope, tags, **kw):
 
 
 # ---------------------------------------------------------------- standard inputs (user's rule list) ----
-inp("rev", "Revenue", "flow", "IS", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"],
+inp("rev", "Revenue", "flow", "IS", ["RevenuesNetOfInterestExpense", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"],
     fallback=lambda r, y: r.sum_lines(y), fallback_text="sum of revenue line items")
 inp("cogs", "Cost of revenue", "flow", "IS", ["CostOfGoodsAndServicesSold", "CostOfRevenue"],
     fallback=lambda r, y: r.combo(y, ["rev", "-gp"]), fallback_text="revenue − gross profit",
@@ -246,14 +246,23 @@ inp("nonIntExp", "Non-interest expense", "flow", "IS", ["NoninterestExpense"])
 inp("provision", "Provision for credit losses", "flow", "IS", ["ProvisionForLoanLeaseAndOtherLosses", "ProvisionForLoanAndLeaseLosses", "ProvisionForCreditLosses", "CreditLossExpense"])
 inp("loans", "Loans, gross", "instant", "BS", ["LoansAndLeasesReceivableNetOfDeferredIncome", "FinancingReceivableExcludingAccruedInterestBeforeAllowanceForCreditLoss", "LoansAndLeasesReceivableGrossCarryingAmount"])
 inp("allowance", "Allowance for credit losses on loans", "instant", "BS", ["FinancingReceivableAllowanceForCreditLossExcludingAccruedInterest", "LoansAndLeasesReceivableAllowance", "FinancingReceivableAllowanceForCreditLosses"])
-inp("nonaccrual", "Non-accrual loans", "instant", "BS", ["FinancingReceivableExcludingAccruedInterestNonaccrual", "FinancingReceivableRecordedInvestmentNonaccrualStatus"])
-inp("nco", "Net charge-offs", "flow", "IS", ["FinancingReceivableAllowanceForCreditLossesWriteOffsNet", "AllowanceForLoanAndLeaseLossesWriteOffsNet"])
+inp("nonaccrual", "Non-accrual loans", "instant", "BS", ["FinancingReceivableExcludingAccruedInterestNonaccrual", "FinancingReceivableRecordedInvestmentNonaccrualStatus",
+                                                         "FinancingReceivableExcludingAccruedInterestNonaccrualNoAllowance", "LoansAndLeasesReceivableNonperformingNonaccrualOfInterest"])
+inp("nco", "Net charge-offs", "flow", "IS", ["FinancingReceivableAllowanceForCreditLossesWriteOffsNet", "AllowanceForLoanAndLeaseLossesWriteOffsNet",
+                                            "FinancingReceivableAllowanceForCreditLossWriteoffNet", "AllowanceForLoanAndLeaseLossWriteOffsNetOfRecoveries"],
+    fallback=lambda r, y: r.combo(y, ["ncoGross", "-ncoRec?"], allow_na=False), fallback_text="write-offs − recoveries (allowance roll-forward)")
+inp("ncoGross", "Loan write-offs", "flow", "IS", ["FinancingReceivableAllowanceForCreditLossesWriteOffs", "AllowanceForLoanAndLeaseLossesWriteOffs",
+                                              "FinancingReceivableAllowanceForCreditLossWriteoff"])
+inp("ncoRec", "Recoveries of loans written off", "flow", "IS", ["FinancingReceivableAllowanceForCreditLossesRecovery", "AllowanceForLoanAndLeaseLossRecoveriesOfBadDebts",
+                                                           "FinancingReceivableAllowanceForCreditLossRecovery"])
 inp("pastDue", "Loans past due", "instant", "BS", ["FinancingReceivableExcludingAccruedInterestPastDue", "FinancingReceivableRecordedInvestmentPastDue"])
 inp("deposits", "Total deposits", "instant", "BS", ["Deposits"])
 inp("repo", "Securities sold under repurchase agreements", "instant", "BS", ["SecuritiesSoldUnderAgreementsToRepurchase"])
 inp("fhlb", "FHLB advances", "instant", "BS", ["AdvancesFromFederalHomeLoanBanks"])
 inp("secGains", "Gains on securities sales", "flow", "IS", ["DebtSecuritiesAvailableForSaleRealizedGainLoss", "MarketableSecuritiesRealizedGainLoss", "AvailableForSaleSecuritiesGrossRealizedGainLossNet"])
-inp("afsLoss", "Unrealised losses on AFS securities", "instant", "BS", ["AvailableForSaleDebtSecuritiesGrossUnrealizedLoss", "AvailableForSaleSecuritiesGrossUnrealizedLoss"])
+inp("afsLoss", "Unrealised losses on AFS securities", "instant", "BS", ["AvailableForSaleDebtSecuritiesGrossUnrealizedLoss", "AvailableForSaleSecuritiesGrossUnrealizedLoss",
+                                                                     "DebtSecuritiesAvailableForSaleUnrealizedLossPositionAccumulatedLoss",
+                                                                     "AvailableForSaleSecuritiesContinuousUnrealizedLossPositionAggregateLosses"])
 inp("htmLoss", "Unrecognised losses on HTM securities", "instant", "BS", ["HeldToMaturitySecuritiesUnrecognizedHoldingLoss"])
 inp("pref", "Preferred stock", "instant", "BS", ["PreferredStockValue"])
 inp("afs10", "AFS securities maturing after 10 years", "instant", "BS", ["AvailableForSaleSecuritiesDebtMaturitiesAfterTenYearsFairValue"])
@@ -996,7 +1005,7 @@ class Resolver:
             return "text"
         if not spec.tags:  # read from the 10-K XBRL instance
             return "notfound"
-        if name in CORE or self.appeared_recently(name) or name in READ_BEFORE_ZERO or name in ANNUAL10K:
+        if True:  # rule C8: 'Not applicable' is decided only after the filing text has been read (see main: C8 after C9)
             if year is not None and any(self.get(name, y) is not None for y in self.years if y != year):
                 self.alerts[(name, year)] = (f"Tag-chain alert: {spec.label} has a value in another year but none for the period "
                                              f"ending {self.end_of.get(year, '?')} — check for a changed or company-specific tag.")
