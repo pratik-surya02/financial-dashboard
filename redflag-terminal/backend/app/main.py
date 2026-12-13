@@ -239,7 +239,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         raise HTTPException(404, f"{ticker} is not an SEC-registered ticker.")
     cik = info["cik"]
     sub = sec.submissions(cik)
-    forms_ = (sub.get("filings", {}).get("recent", {}) or {}).get("form", [])[:400]
+    forms_ = (sub.get("filings", {}).get("recent", {}) or {}).get("form", [])
     if not any(f in ("10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT") for f in forms_):  # rule C20
         if any(f in ("20-F", "40-F", "20-F/A", "40-F/A") for f in forms_):
             raise HTTPException(422, f"{ticker} files annual reports on Form 20-F or 40-F (a foreign private issuer). The Industry Map is built for "

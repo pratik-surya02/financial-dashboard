@@ -52,8 +52,35 @@ def ticker_map() -> dict:
     return {v["ticker"].upper(): {"cik": str(v["cik_str"]).zfill(10), "name": v["title"]} for v in raw.values()}
 
 
+KEEP_FORMS = {"10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "8-K/A", "NT 10-K", "NT 10-Q", "10-KT", "10-QT", "10-K405",
+              "20-F", "40-F", "20-F/A", "40-F/A", "6-K"}
+ANNUAL = ("10-K", "10-KT", "10-K405", "20-F", "40-F")
+
+
 def submissions(cik: str) -> dict:
-    return _get(f"https://data.sec.gov/submissions/CIK{cik}.json", ttl=6 * 3600)
+    """Filing index for the company, limited to the forms the screen uses (rule B2 / B12).
+    Heavy filers (banks issuing thousands of 424B2 notes, companies with many Form 4s) push their 10-Ks out of the
+    'recent' block, so older index pages are merged in until four annual reports are found."""
+    raw = _get(f"https://data.sec.gov/submissions/CIK{cik}.json", ttl=6 * 3600)
+    rec = raw.get("filings", {}).get("recent", {}) or {}
+    keys = [k for k in ("accessionNumber", "filingDate", "reportDate", "acceptanceDateTime", "form", "items", "primaryDocument", "size") if k in rec]
+    rows = [{k: rec[k][i] for k in keys} for i in range(len(rec.get("form", []))) if rec["form"][i] in KEEP_FORMS]
+    n_annual = sum(1 for r in rows if r["form"] in ANNUAL)
+    for f in (raw.get("filings", {}).get("files") or [])[:6]:
+        if n_annual >= 4:
+            break
+        try:
+            page = _get("https://data.sec.gov/submissions/" + f["name"], ttl=7 * 86400)
+        except Exception:
+            break
+        for i in range(len(page.get("form", []))):
+            if page["form"][i] in KEEP_FORMS:
+                rows.append({k: (page.get(k) or [None] * (i + 1))[i] for k in keys})
+                n_annual += page["form"][i] in ANNUAL
+    rows.sort(key=lambda r: (r.get("filingDate") or "", r.get("acceptanceDateTime") or ""), reverse=True)
+    out = {k: v for k, v in raw.items() if k != "filings"}
+    out["filings"] = {"recent": {k: [r.get(k) for r in rows] for k in keys}}
+    return out
 
 
 def companyfacts(cik: str) -> dict:
