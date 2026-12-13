@@ -68,7 +68,9 @@ def submissions(cik: str) -> dict:
     n_annual = sum(1 for r in rows if r["form"] in ANNUAL)
     from datetime import date as _date, timedelta as _td
     need_back = (_date.today() - _td(days=int(4.4 * 365))).isoformat()  # Year 1 window + one prior year
-    for f in (raw.get("filings", {}).get("files") or [])[:10]:
+    for f in (raw.get("filings", {}).get("files") or [])[:30]:  # banks file thousands of notes a year: go deep enough
+        if (f.get("filingTo") or "9999") < need_back and n_annual >= 4:
+            break
         oldest = min((r.get("filingDate") or "9999") for r in rows) if rows else "9999"
         if n_annual >= 4 and oldest <= need_back:
             break

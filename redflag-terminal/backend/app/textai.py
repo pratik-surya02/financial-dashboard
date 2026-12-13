@@ -641,14 +641,17 @@ def gather(cik, sub, years, period_ends, need_991=False):
         k = (f["accessionNumber"], kind)
         if k in _TEXTS:
             return
-        try:
-            t1 = time.time()
-            t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
-            _TEXTS[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
-            progress.mark(f"read {label} {f['filingDate']} in {time.time() - t1:.1f}s ({len(t) // 1000}k chars)")
-        except Exception as e:
-            _TEXTS[k] = None
-            progress.mark(f"could not read {label} {f['filingDate']}: {type(e).__name__}")
+        for attempt in range(2):  # one retry: SEC occasionally drops a connection under load
+            try:
+                t1 = time.time()
+                t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
+                _TEXTS[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
+                progress.mark(f"read {label} {f['filingDate']} in {time.time() - t1:.1f}s ({len(t) // 1000}k chars)")
+                return
+            except Exception as e:
+                _TEXTS.pop(k, None)  # a failed download is retried on the next run, not remembered
+                progress.mark(f"could not read {label} {f['filingDate']}: {type(e).__name__}")
+                time.sleep(1)
 
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(fetch, [j for js in all_jobs.values() for j in js]))
