@@ -85,7 +85,9 @@ inp("nonop", "Non-operating income (expense)", "flow", "IS", ["NonoperatingIncom
 inp("othnonop", "Other non-operating income (expense)", "flow", "IS", ["OtherNonoperatingIncomeExpense"])
 inp("ni", "Net income (continuing)", "flow", "IS", ["NetIncomeLoss"])  # tags switch to continuing basis when needed
 inp("dil", "Diluted weighted-average shares", "flow", "IS", ["WeightedAverageNumberOfDilutedSharesOutstanding",
-                                                            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"], unit="shares")
+                                                            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"], unit="shares",
+    fallback=lambda r, y: r.combo(y, ["basicShares"], allow_na=False), fallback_text="basic weighted-average shares (no diluted count reported: no dilution)")
+inp("basicShares", "Basic weighted-average shares", "flow", "IS", ["WeightedAverageNumberOfSharesOutstandingBasic"], unit="shares")
 inp("eps", "Diluted EPS", "flow", "IS", ["EarningsPerShareDiluted"], unit="USD/shares")
 inp("cfo", "Operating cash flow (continuing)", "flow", "CF", ["NetCashProvidedByUsedInOperatingActivities"])
 inp("capex", "Capex (gross)", "flow", "CF", ["PaymentsToAcquirePropertyPlantAndEquipment"])
@@ -394,6 +396,8 @@ def _apply_tag_map():
 TAGMAP_UNMAPPED = _apply_tag_map()
 
 # Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
+# Core items the text reader must never fill (they are always tagged; a gap there is a tag-chain problem, rule C2)
+NEVER_FROM_TEXT = {"rev", "ta", "tl", "eq", "eqTotal", "ni", "cfo", "pretax", "ca", "cl", "cash"}
 CORE = {"rev", "ar", "ppe", "ta", "tl", "ltd", "eq", "eqTotal", "dil", "sharesOut", "ni", "cfo", "ca", "cl", "cash", "pretax", "tax", "ebit"}
 # Inputs that every 10-Q carries for companies that report them: never taken from an older 10-K (rule B11 guard).
 QUARTERLY = CORE | {"cogs", "gp", "sga", "rnd", "opex", "costs", "da", "capex", "sbc", "inv", "ap", "accrued", "goodwill", "intang", "sti",

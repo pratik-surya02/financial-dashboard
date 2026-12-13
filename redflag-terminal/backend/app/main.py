@@ -19,7 +19,7 @@ from pydantic import BaseModel
 import json
 import os
 
-from .inputs import CORE, READ_BEFORE_ZERO, Value
+from .inputs import CORE, NEVER_FROM_TEXT, READ_BEFORE_ZERO, Value
 from . import auth, engine, extract, mailer, sec, segments, store, textai, textflags, yahoo
 from .inputs import INPUTS, Resolver
 from .taxonomy import SUB_NAMES, sic_anchor
@@ -382,7 +382,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         for res_ in results.values():
             for y in years:
                 r_ = res_["years"][y]
-                if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and r_.get("inputKey") in engine.INPUTS and r_.get("inputKey") not in CORE:
+                if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and r_.get("inputKey") in engine.INPUTS and r_.get("inputKey") not in NEVER_FROM_TEXT:
                     res_["years"][y] = {**r_, "status": "PENDING", "detail": f"{r_.get('input')} is not in the XBRL data; reading the filing text for it…"}
     # ---- Rule C9 inputs to read: untagged numeric inputs that left a calculated flag Grey ----
     needs = {}
@@ -390,7 +390,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         for y in years:
             r_ = res_["years"][y]
             k = r_.get("inputKey")
-            if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and k in engine.INPUTS and k not in CORE:
+            if r_["status"] == "GREY" and r_.get("reason") in ("notfound", "text") and k in engine.INPUTS and k not in NEVER_FROM_TEXT:
                 needs.setdefault(y, [])
                 if k not in needs[y] and len(needs[y]) < 30:
                     needs[y].append(k)
