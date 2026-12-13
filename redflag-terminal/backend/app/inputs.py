@@ -133,7 +133,9 @@ inp("re", "Retained earnings", "instant", "BS", ["RetainedEarningsAccumulatedDef
 inp("ltd", "Long-term debt (total, incl. current)", "instant", "BS", ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
                                                                     "DebtLongtermAndShorttermCombinedAmount", "DebtInstrumentCarryingAmount",
                                                                     "LongTermDebtAndFinanceLeaseObligations", "SeniorLongTermNotes", "DebtAndCapitalLeaseObligations"],
-    fallback=lambda r, y: r.combo(y, ["ltdCur", "ltdNon"], allow_na=True), fallback_text="current + non-current long-term debt")
+    fallback=lambda r, y: r.combo(y, ["ltdCur", "ltdNon"], allow_na=True), fallback_text="current + non-current long-term debt",
+    fallback2=lambda r, y: r.company_line(y, "ltd", r"long[- ]term debt|total debt|borrowings", need_word=None, prefer=r"total|consolidated"),
+    fallback2_text="Company tag: the company's own long-term debt line (rule C1)")
 inp("ltdCur", "Long-term debt, current", "instant", "BS", ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"])
 inp("ltdNon", "Long-term debt, non-current", "instant", "BS", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"])
 inp("stb", "Short-term borrowings / commercial paper", "instant", "BS", ["ShortTermBorrowings", "CommercialPaper", "DebtCurrent"])
@@ -846,23 +848,32 @@ class Resolver:
                     return False
         return not any(self.appeared_recently(n) for n in ("ltd", "stb") if n in INPUTS)
 
-    def company_line(self, year, name, label_re):
-        """Rule C1: a company (extension) tag whose label matches, used when no standard tag has a value. Labelled 'Company tag'."""
+    def company_line(self, year, name, label_re, need_word=r"expense|cost", prefer=None):
+        """Rule C1: a company (extension) tag whose label matches, used when no standard tag has a value. Labelled 'Company tag'.
+        Several matches: a label matching `prefer` (e.g. 'total') wins, then the largest value."""
         spec = INPUTS[name]
         end = self.end_of.get(year)
         if not end:
             return None
+        cands = []
         for ns, concepts in self.facts.get("facts", {}).items():
             if ns in ("us-gaap", "ifrs-full", "dei", "srt"):
                 continue
             for c, node in concepts.items():
                 lab = (node.get("label") or c)
-                if re.search(label_re, lab, re.I) and re.search(r"expense|cost", lab + c, re.I) and spec.unit in node.get("units", {}):
-                    r = self._flow_at(f"{ns}:{c}", spec.unit, end) if spec.kind == "flow" else self._balance_at(f"{ns}:{c}", spec.unit, end)
-                    if r:
-                        self.used_tags.add(f"{ns}:{c}")
-                        return r[0] / self._scale(spec), [f"Company tag {ns}:{c} ({lab})"]
-        return None
+                if not re.search(label_re, lab, re.I) or (need_word and not re.search(need_word, lab + c, re.I)) or spec.unit not in node.get("units", {}):
+                    continue
+                if re.search(r"fair value|interest|issuance|repayment|proceeds|payments|maturities", lab, re.I):
+                    continue
+                r = self._flow_at(f"{ns}:{c}", spec.unit, end) if spec.kind == "flow" else self._balance_at(f"{ns}:{c}", spec.unit, end)
+                if r:
+                    cands.append((bool(prefer and re.search(prefer, lab, re.I)), abs(r[0]), r[0], f"{ns}:{c}", lab))
+        if not cands:
+            return None
+        cands.sort(reverse=True)
+        _, _, v, tag, lab = cands[0]
+        self.used_tags.add(tag)
+        return v / self._scale(spec), [f"Company tag {tag} ({lab})"]
 
     def sum_increase_decrease(self, year):
         """Rule C16: cash used by working capital = Σ IncreaseDecrease lines, assets with their sign, liabilities reversed."""

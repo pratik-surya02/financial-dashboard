@@ -93,6 +93,39 @@ def companyfacts(cik: str) -> dict:
     return _get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", ttl=6 * 3600)
 
 
+def predecessor_cik(ticker: str, name: str, current: str):
+    """When the CIK the ticker maps to has no 10-K yet (a new holding company after a reorganisation, e.g. a successor
+    issuer), find the registrant that files the 10-Ks under the same ticker through EDGAR full-text search.
+    Returns (cik, display name) or (None, None)."""
+    import re as _re
+    from collections import Counter
+    from datetime import date as _date, timedelta as _td
+    from urllib.parse import quote
+    base = _re.sub(r"\s*/[A-Z]{2,}/\s*$|[,.]|\b(corp(oration)?|inc(orporated)?|co|company|ltd|plc|holdings?|group|the)\b", " ", name or "", flags=_re.I)
+    base = " ".join(base.split())
+    if not base:
+        return None, None
+    start = (_date.today() - _td(days=3 * 365)).isoformat()
+    url = (f"https://efts.sec.gov/LATEST/search-index?q={quote(chr(34) + base + chr(34))}&forms=10-K,10-Q"
+           f"&dateRange=custom&startdt={start}&enddt={_date.today().isoformat()}")
+    try:
+        res = _get(url, ttl=86400)
+    except Exception:
+        return None, None
+    votes, names = Counter(), {}
+    tok = f"({ticker.upper()}"
+    for h in (res.get("hits") or {}).get("hits", []):
+        src = h.get("_source") or {}
+        for c, dn in zip(src.get("ciks") or [], src.get("display_names") or []):
+            if c != current and (tok + ")" in dn or tok + "," in dn):
+                votes[c] += 1
+                names[c] = dn
+    if not votes:
+        return None, None
+    c = votes.most_common(1)[0][0]
+    return c, names[c]
+
+
 def latest_filing(sub: dict, forms=("10-K", "10-K/A", "20-F", "40-F")) -> dict | None:
     rec = sub.get("filings", {}).get("recent", {})
     for i, form in enumerate(rec.get("form", [])):

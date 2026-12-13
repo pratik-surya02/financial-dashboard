@@ -244,6 +244,13 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         raise HTTPException(404, f"{ticker} is not an SEC-registered ticker.")
     cik = info["cik"]
     sub = sec.submissions(cik)
+    registrant_note = None
+    if not sec.latest_filing(sub, forms=("10-K", "10-K/A", "10-KT")):
+        pred, pname = sec.predecessor_cik(ticker, sub.get("name") or info.get("name"), cik)
+        if pred:  # e.g. a new holding company with no 10-K yet: use the registrant that files the 10-Ks and 10-Qs
+            cik, sub = pred, sec.submissions(pred)
+            registrant_note = (f"The SEC maps {ticker} to a registrant with no 10-K yet (for example a new holding company); "
+                               f"figures come from {pname}, which files the 10-K and 10-Q reports.")
     forms_ = (sub.get("filings", {}).get("recent", {}) or {}).get("form", [])
     if not any(f in ("10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT") for f in forms_):  # rule C20
         if any(f in ("20-F", "40-F", "20-F/A", "40-F/A") for f in forms_):
@@ -490,6 +497,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         "checks": [c for c in R.checks.values() if c["year"] in years],
         "events8k": events,
         "phase": mode,
+        "registrantNote": registrant_note,
         "textReader": ai_status,
         "textInputs": c9_status,
         "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],
