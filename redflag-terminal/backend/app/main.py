@@ -20,7 +20,7 @@ import json
 import os
 
 from .inputs import CORE, NEVER_FROM_TEXT, READ_BEFORE_ZERO, Value
-from . import auth, engine, extract, mailer, sec, segments, store, textai, textflags, yahoo
+from . import auth, engine, extract, mailer, progress, sec, segments, store, textai, textflags, yahoo
 from .inputs import INPUTS, Resolver
 from .taxonomy import SUB_NAMES, sic_anchor
 
@@ -241,6 +241,8 @@ def _run(req, mode):
 def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode="full", deadline=None):
     thresholds = thresholds or {}
     t0 = time.time()
+    if mode == "full":
+        progress.start(f"{ticker} full")
     ticker, info = _lookup(ticker)
     if not info:
         raise HTTPException(404, f"{ticker} is not an SEC-registered ticker.")
@@ -370,10 +372,13 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
     pe = R.period_ends[-len(years):]
     text_results = None  # fast mode: text and event flags are PENDING until step 2
     if mode == "full":
+        progress.mark("figures done; gate readers start")
         try:
             text_results = textflags.run(cik, sub, pe, years, readers=readers, fin=fin) if need_text else {}
         except Exception as e:  # filing text unreadable: gate flags go Grey, the numeric report still loads
             text_results = {"_error": str(type(e).__name__)}
+    if mode == "full":
+        progress.mark("gate readers done")
     # ---- First pass: every calculated and gate flag (they do not depend on the AI reader) ----
     text_flags = [f for f in sel["flags"] if engine.SPEC_OF.get(f["id"]) is not None and engine.SPEC_OF[f["id"]].kind == "text"]
     text_ids = {f["id"] for f in text_flags}
@@ -433,6 +438,8 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
                     text_results.setdefault(f["id"], {})[y] = r or {"status": "GREY", "reason": "text",
                         "detail": "Needs filing text: add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY on the server so the AI reader can read the 10-K, 10-Q and 8-Ks for this flag."}
 
+    if mode == "full":
+        progress.mark("AI reader done: " + str(ai_status))
     # ---- Rule C9: inject the values read from text, recalculate the flags that were Grey ----
     if got:
         for (k, y), g in got.items():
@@ -532,6 +539,30 @@ def _latest_filings(sub):
         if form in ("10-K", "10-Q", "8-K") and form not in out:
             out[form] = {"filed": rec["filingDate"][i], "period": rec["reportDate"][i]}
     return out
+
+
+@app.get("/api/v1/debug/full/{ticker}")
+def debug_full(ticker: str, wait: int = 20):
+    """Starts a full run in the background on this server and reports its stage timings after `wait` seconds."""
+    import threading
+    box = {}
+
+    def job():
+        try:
+            box["out"] = _summary(json.loads(json.dumps(_run(AnalyzeRequest(ticker=ticker), "full"), default=str)))
+        except Exception as e:
+            box["error"] = f"{type(e).__name__}: {getattr(e, 'detail', e)}"
+        progress.mark("finished")
+
+    th = threading.Thread(target=job, daemon=True)
+    th.start()
+    th.join(timeout=max(1, min(wait, 250)))
+    return {"done": not th.is_alive(), "stages": list(progress.LOG), **box}
+
+
+@app.get("/api/v1/debug/progress")
+def debug_progress():
+    return {"stages": list(progress.LOG)}
 
 
 @app.get("/api/v1/debug/route")

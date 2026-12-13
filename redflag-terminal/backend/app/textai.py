@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
-from . import sec
+from . import sec, progress
 
 MODEL = os.environ.get("RF_TEXT_MODEL", "claude-sonnet-5-5")
 # Free option: Google Gemini (key from aistudio.google.com, no card). "gemini-flash-latest" always points at the current Flash model.
@@ -314,7 +314,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         return ({}, events, msg, {}) if with_inputs else ({}, events, msg)
 
     need_991 = any("Non-GAAP" in (rule_of(f["id"], rules_by_id) or {}).get("flag", "") or _rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
+    progress.mark(f"AI reader: fetching filings ({sum(1 for _ in years)} windows)")
     all_jobs, texts = gather(cik, sub, years, period_ends, need_991)
+    progress.mark(f"AI reader: {sum(len(v) for v in all_jobs.values())} documents fetched")
     t_fetch = time.time() - t0
     done_at = {}
 
@@ -364,12 +366,15 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 body += "\n\nInputs (Part 2):\n" + "\n".join(in_parts)
             try:
                 t1 = time.time()
+                progress.mark(f"AI call {y} start ({len(body)} chars)")
                 ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if in_parts else ""))
                 cpath.write_text(json.dumps(ans))
                 done_at[y] = round(time.time() - t1, 1)
+                progress.mark(f"AI call {y} done")
             except Exception as e:
                 why = str(e) if isinstance(e, AIError) else type(e).__name__
                 errors.append(why)
+                progress.mark(f"AI call {y} failed: {why}")
                 return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({why}). Re-run to try again."} for f in flags}
         by_id = {a.get("id"): a for a in ans.get("flags", []) if isinstance(a, dict)}
         docmap = {d["id"]: d for d in docs}
@@ -501,10 +506,13 @@ def gather(cik, sub, years, period_ends, need_991=False):
         if k in _TEXTS:
             return
         try:
+            t1 = time.time()
             t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
             _TEXTS[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
-        except Exception:
+            progress.mark(f"read {label} {f['filingDate']} in {time.time() - t1:.1f}s ({len(t) // 1000}k chars)")
+        except Exception as e:
             _TEXTS[k] = None
+            progress.mark(f"could not read {label} {f['filingDate']}: {type(e).__name__}")
 
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(fetch, [j for js in all_jobs.values() for j in js]))
