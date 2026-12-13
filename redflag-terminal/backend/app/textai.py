@@ -69,9 +69,13 @@ def html_to_text(raw: bytes) -> str:
     s = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d|table)\s*>", "\n", s)
     s = re.sub(r"(?s)<[^>]+>", " ", s)
     s = html.unescape(s).replace("\xa0", " ").replace("​", "")
+    # Linear-time clean-up. (A nested pattern such as (\s*\|\s*)+ backtracks exponentially on table rows with many empty
+    # cells, which froze the reader on real 10-K tables.)
     s = re.sub(r"[ \t\r\f\v]+", " ", s)
-    s = re.sub(r"(\s*\|\s*)+\n", "\n", s)
-    s = re.sub(r"\n\s*\n+", "\n", s)
+    s = re.sub(r"\|(?: ?\|)+", "|", s)          # a run of empty cells → one separator
+    s = re.sub(r" ?\n[ |]*", "\n", s)            # spaces and empty-cell pipes at the start of a line
+    s = re.sub(r"[ |]+\n", "\n", s)              # pipes and spaces at the end of a line
+    s = re.sub(r"\n{2,}", "\n", s)
     return s.strip()
 
 
