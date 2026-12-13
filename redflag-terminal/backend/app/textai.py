@@ -469,6 +469,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                     val = float(val.replace(",", "").replace("$", "").strip("() ")) * (-1 if val.strip().startswith("(") else 1)
                 except ValueError:
                     val = None
+            if k not in in_packs and isinstance(a, dict):  # the model answered with the input's name instead of its key
+                nm = _norm(str(a.get("key") or a.get("input") or ""))
+                k = next((kk for kk in in_packs if _norm(labels.get(kk, ("", ""))[0]) == nm or _norm(kk) == nm), k)
             if k not in in_packs:
                 IN_STATS["unknown key"] += 1
                 continue
@@ -493,6 +496,10 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             read_list = ", ".join(d["label"] for d in docs)
             base = {"sections": f"AI reader ({USED.get(model, model)}) over: {read_list}", "rule": rid}
             rule = rules.get(rid) if rid else None
+            quote0 = (a.get("quote") or "").strip()
+            if a.get("found") and not (quote_ok(quote0, ptext) or in_filings(quote0)) and a.get("value") in (0, 0.0, None) \
+                    and (a.get("status") in ("G", None) or re.search(r"\b(no|none|not)\b", quote0, re.I)):
+                a = {**a, "found": False}  # 'nothing to report' written in the model's own words: same as not found
             if not a.get("found"):
                 if rule and re.search(r"Not applicable if", rule.get("grey", ""), re.I):
                     res[f["id"]] = {**base, "status": "NA", "reason": "na", "detail": f"Not applicable: {rule['grey']}"}
