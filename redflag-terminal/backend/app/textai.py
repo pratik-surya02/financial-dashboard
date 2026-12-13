@@ -311,6 +311,8 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
 
     need_991 = any("Non-GAAP" in (rule_of(f["id"], rules_by_id) or {}).get("flag", "") or _rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
     all_jobs, texts = gather(cik, sub, years, period_ends, need_991)
+    t_fetch = time.time() - t0
+    done_at = {}
 
     def run_year(y):
         docs = []
@@ -357,8 +359,10 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             if in_parts:
                 body += "\n\nInputs (Part 2):\n" + "\n".join(in_parts)
             try:
+                t1 = time.time()
                 ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if in_parts else ""))
                 cpath.write_text(json.dumps(ans))
+                done_at[y] = round(time.time() - t1, 1)
             except Exception as e:
                 why = str(e) if isinstance(e, AIError) else type(e).__name__
                 errors.append(why)
@@ -415,11 +419,14 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         return y, res
 
     out = {}
-    with cf.ThreadPoolExecutor(max_workers=1 if prov == "gemini" else 3) as ex:  # free Gemini keys: one request at a time
+    # Years run in parallel; free Gemini keys allow ~10 requests a minute, and a 429 waits for the retryDelay it names.
+    with cf.ThreadPoolExecutor(max_workers=3) as ex:
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():
                 out.setdefault(fid, {})[y] = r
-    status = f"AI reader on ({model})" + (f"; errors: {errors[0]}" if errors else "")
+    status = (f"AI reader on ({model}); filings fetched in {t_fetch:.0f}s"
+              + (f"; AI time per year: " + ", ".join(f"{y} {t}s" for y, t in sorted(done_at.items())) if done_at else "")
+              + (f"; errors: {errors[0]}" if errors else ""))
     return (out, events, status, got_inputs) if with_inputs else (out, events, status)
 
 

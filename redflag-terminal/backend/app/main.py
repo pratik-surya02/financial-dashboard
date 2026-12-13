@@ -36,6 +36,7 @@ class AnalyzeRequest(BaseModel):
     ticker: str
     tags: dict | None = None
     forceSub: str | None = None
+    deadline: int | None = None  # seconds the AI reader may use before returning what it has (diagnostics)
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
 LOCK_VERSION = "v4"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
@@ -162,9 +163,10 @@ def get_quote(ticker: str):
 
 
 @app.get("/api/v1/analyze/{ticker}")
-def analyze_get(ticker: str, mode: str = "fast", view: str = "full"):
-    """mode=fast (figures, default) or full (with filing text). view=summary returns a short diagnostic summary."""
-    req = AnalyzeRequest(ticker=ticker)
+def analyze_get(ticker: str, mode: str = "fast", view: str = "full", deadline: int | None = None):
+    """mode=fast (figures, default) or full (with filing text). view=summary returns a short diagnostic summary.
+    deadline=N stops the AI reader after N seconds and returns what is done (years read are cached for the next call)."""
+    req = AnalyzeRequest(ticker=ticker, deadline=deadline)
     try:
         d = analyze_full(req) if mode == "full" else analyze(req)
     except HTTPException as e:
@@ -223,7 +225,7 @@ def analyze_full(req: AnalyzeRequest):
 
 def _run(req, mode):
     try:
-        out = _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {}, mode=mode)
+        out = _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {}, mode=mode, deadline=req.deadline)
         try:
             if mode == "full" and not req.tags and not req.forceSub and not req.thresholds:
                 (LAST / f"{out['ticker']}.json").write_text(json.dumps(out, default=str))
@@ -236,7 +238,7 @@ def _run(req, mode):
         raise HTTPException(502, f"Could not analyze {req.ticker.upper()}: {type(e).__name__}: {e}")
 
 
-def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode="full"):
+def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode="full", deadline=None):
     thresholds = thresholds or {}
     t0 = time.time()
     ticker, info = _lookup(ticker)
@@ -413,7 +415,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
             cik, ticker, sub, years, pe, [{**f, **(thresholds.get(f["id"]) or {})} for f in text_flags],
             {f["id"]: engine.SPEC_OF[f["id"]] for f in text_flags}, engine.LIB.get("textRules", []), fin_ai,
             lambda fl, v: engine.grade_value(fl, engine.Spec(kind="calc"), v, None, 0, custom=True),
-            deadline_s=max(30, 230 - (time.time() - t0)), needs=needs, labels=labels, where=where, with_inputs=True)
+            deadline_s=(max(5, deadline - (time.time() - t0)) if deadline else max(30, 230 - (time.time() - t0))), needs=needs, labels=labels, where=where, with_inputs=True)
         for fid, by_year in ai.items():
             cur = text_results.setdefault(fid, {})
             for y, r in by_year.items():
