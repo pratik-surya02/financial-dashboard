@@ -16,7 +16,9 @@ REV_CONCEPTS = {"Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax
 OP_CONCEPTS = {"OperatingIncomeLoss", "SegmentReportingInformationOperatingIncomeLoss"}
 # Extra facts read from the same 10-K instance (not in companyfacts, which has no dimensions)
 CONC_CONCEPTS = {"ConcentrationRiskPercentage1"}
-FV_CONCEPTS = {"AssetsFairValueDisclosure", "AssetsFairValueDisclosureRecurring", "FairValueAssetsMeasuredOnRecurringBasisAssets"}
+FV_CONCEPTS = {"AssetsFairValueDisclosure", "AssetsFairValueDisclosureRecurring", "FairValueAssetsMeasuredOnRecurringBasisAssets",
+               "InvestmentsFairValueDisclosure", "AvailableForSaleSecuritiesDebtSecurities", "DebtSecuritiesAvailableForSaleExcludingAccruedInterest",
+               "EquitySecuritiesFvNi", "MarketableSecurities", "FairValueAssetsMeasuredOnRecurringBasis"}
 EXTRA_CONCEPTS = CONC_CONCEPTS | FV_CONCEPTS
 SEG_AXIS = "StatementBusinessSegmentsAxis"
 PROD_AXIS = "ProductOrServiceAxis"

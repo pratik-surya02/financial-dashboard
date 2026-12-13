@@ -130,7 +130,9 @@ inp("cip", "Construction in progress", "instant", "BS", ["ConstructionInProgress
 inp("goodwill", "Goodwill", "instant", "BS", ["Goodwill"])
 inp("intangGrossFin", "Finite-lived intangibles, gross", "instant", "BS", ["FiniteLivedIntangibleAssetsGross"])
 inp("re", "Retained earnings", "instant", "BS", ["RetainedEarningsAccumulatedDeficit"])
-inp("ltd", "Long-term debt (total, incl. current)", "instant", "BS", ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"],
+inp("ltd", "Long-term debt (total, incl. current)", "instant", "BS", ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+                                                                    "DebtLongtermAndShorttermCombinedAmount", "DebtInstrumentCarryingAmount",
+                                                                    "LongTermDebtAndFinanceLeaseObligations", "SeniorLongTermNotes", "DebtAndCapitalLeaseObligations"],
     fallback=lambda r, y: r.combo(y, ["ltdCur", "ltdNon"], allow_na=True), fallback_text="current + non-current long-term debt")
 inp("ltdCur", "Long-term debt, current", "instant", "BS", ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"])
 inp("ltdNon", "Long-term debt, non-current", "instant", "BS", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"])
@@ -942,7 +944,7 @@ class Resolver:
             if v is None:
                 if self._cycle > c0:  # missing only because a fallback came back to it: never a zero part
                     return None
-                if opt or (allow_na and self.missing_reason(n) == "na"):
+                if opt or (allow_na and n not in CORE and not self.appeared_recently(n)):
                     continue
                 return None
             found += 1

@@ -162,9 +162,11 @@ def get_quote(ticker: str):
 
 
 @app.get("/api/v1/analyze/{ticker}")
-def analyze_get(ticker: str, mode: str = "fast"):
+def analyze_get(ticker: str, mode: str = "fast", view: str = "full"):
+    """mode=fast (figures, default) or full (with filing text). view=summary returns a short diagnostic summary."""
     req = AnalyzeRequest(ticker=ticker)
-    return analyze_full(req) if mode == "full" else analyze(req)
+    d = analyze_full(req) if mode == "full" else analyze(req)
+    return _summary(json.loads(json.dumps(d, default=str))) if view == "summary" else d
 
 
 LAST = sec.CACHE_DIR / "last"
@@ -180,8 +182,14 @@ def last_report(ticker: str, part: str = "summary"):
     d = json.loads(pth.read_text())
     if part == "full":
         return d
+    return _summary(d)
+
+
+def _summary(d):
     ys = [str(y) for y in d["years"]]
-    return {"ticker": d["ticker"], "generated": d["generated"], "elapsed": d.get("elapsed"), "periods": d["periods"],
+    T = d.get("table", {})
+    fig = {k: {y: (T.get(k, {}).get("values", {}).get(y) or {}).get("value") for y in ys} for k in ("rev", "ni", "cfo", "ta", "eq")}
+    return {"phase": d.get("phase"), "figures_usd_m": fig, "sub": [k["sub"] for k in d["selection"]["kept"]],"ticker": d["ticker"], "generated": d["generated"], "elapsed": d.get("elapsed"), "periods": d["periods"],
             "textReader": d.get("textReader"), "textInputs": d.get("textInputs"),
             "scores": {y: {k: d["scores"][y][k] for k in ("final", "label", "coverage", "counts", "greyReasons")} for y in ys},
             "events8k": {y: len(v) for y, v in (d.get("events8k") or {}).items()},

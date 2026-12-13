@@ -84,7 +84,7 @@ class Calc:
         try:
             return self._get(name, y)
         except Missing as m:
-            if m.reason == "na":
+            if m.reason == "na" or (m.reason in ("notfound", "text") and name not in CORE and not self.r.appeared_recently(name)):
                 return 0.0
             raise
 
