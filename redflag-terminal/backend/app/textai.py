@@ -213,10 +213,17 @@ class AIError(Exception):
     pass
 
 
+_NO_THINK_CFG = set()  # models that rejected the thinking setting
+
+
 def _gemini_once(prompt, key, model, max_tokens, system):
+    gen = {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}
+    if model not in _NO_THINK_CFG:
+        # Reading quoted passages needs no long reasoning; thinking off makes each call several times faster.
+        gen["thinkingConfig"] = {"thinkingBudget": 0}
     body = json.dumps({"system_instruction": {"parts": [{"text": system or SYSTEM}]},
                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                       "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}).encode()
+                       "generationConfig": gen}).encode()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     req = urllib.request.Request(url, data=body, headers={"x-goog-api-key": key, "content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=150) as r:
@@ -248,6 +255,9 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
                 last = AIError(f"Gemini HTTP {e.code}: {msg}")
                 if e.code == 404:
                     break  # model name not available on this key: try the next alias
+                if e.code == 400 and m_ not in _NO_THINK_CFG and "thinking" in msg.lower():
+                    _NO_THINK_CFG.add(m_)  # this model does not accept thinkingBudget 0: retry with its default
+                    continue
                 if e.code in (429, 500, 503) and attempt < 3:
                     delay = 20 * (attempt + 1)
                     for d in err.get("details", []) or []:
