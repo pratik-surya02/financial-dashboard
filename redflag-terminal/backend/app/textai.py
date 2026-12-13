@@ -39,7 +39,7 @@ def provider():
     return None, None, None
 CACHE = sec.CACHE_DIR / "textai"
 CACHE.mkdir(parents=True, exist_ok=True)
-VERSION = "t1"
+VERSION = "t2"
 
 # Text Flag Rules sheet → which flags each rule governs (matched on the flag's [TEXT] description)
 RULE_KEYS = [
@@ -189,6 +189,8 @@ Rules:
 1. Use only the passages given. Never use outside knowledge about the company.
 2. For every answer copy the exact sentence or table row you relied on into "quote" (verbatim, at most 60 words).
 3. If the passages do not contain what the flag needs, set "found": false and leave value and quote empty. Do not guess.
+   Read every passage before answering "found": false. A table row that names the item and gives its amounts IS a
+   disclosure (quote that row, with the | separators as given), and a statement that there were none is an answer (value 0).
 4. Hypothetical or risk-factor language ("may", "could") is not an event.
 5. Count only events first disclosed in this window when the rule counts events.
 6. Give "value" in the unit the thresholds use (percent as a number like 12.5, counts as integers, $ in millions).
@@ -215,7 +217,7 @@ class AIError(Exception):
 
 # Thinking settings tried in order per model; a 400 from a model moves it to the next one (Gemini 2.5 takes
 # thinkingBudget 0, Gemini 3 takes thinkingLevel; None = the model's default).
-THINK_OPTIONS = [{"thinkingBudget": 0}, {"thinkingLevel": "minimal"}, {"thinkingLevel": "low"}, None]
+THINK_OPTIONS = [{"thinkingLevel": "low"}, {"thinkingBudget": 2048}, {"thinkingLevel": "minimal"}, None]
 _THINK_AT = {}
 USED = {}  # requested model alias → model that actually answered (after quota or setting fallbacks)
 _NO_THINK_CFG = set()  # models that rejected every thinking setting (kept for diagnostics)
