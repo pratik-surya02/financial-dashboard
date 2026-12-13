@@ -162,7 +162,7 @@ def _strip_risk(text):
     return text[:st] + "\n" + text[st + end.start():] if end else text
 
 
-def retrieve(docs, flag, spec_what, rule, k=4, budget=6000):
+def retrieve(docs, flag, spec_what, rule, k=5, budget=9000):
     """Top passages for one flag across the window's documents (risk factors left out: hypotheticals are not events).
     Words are weighted by how rare they are in this window's filings (a passage with 'occupancy' beats ten passages
     with 'property'), and words from what the flag needs count double."""
@@ -188,12 +188,22 @@ def retrieve(docs, flag, spec_what, rule, k=4, budget=6000):
             if not hits and not ph:
                 continue
             score = sum(weight[w] for w in hits) + 6 * ph + (0.5 if re.search(r"\$\s?\d|\d[\d,]{3,}|\d+(\.\d+)?\s?%", lc) else 0)
+            # a word the flag needs standing next to a figure ("occupancy was 98.7%") is the strongest signal
+            score += sum(3.0 for w in hits if w in core and re.search(re.escape(w) + r".{0,80}?\d|\d[^\n]{0,80}?" + re.escape(w), lc))
             scored.append((score, d["id"], i, d["chunks"][i]))
     scored.sort(key=lambda t: -t[0])
-    out, used = [], 0
+    by_doc = {d["id"]: d for d in docs}
+    out, used, taken = [], 0, set()
     for score, did, i, c in scored:
-        if len(out) >= k or used + len(c) > budget:
+        if len(out) >= k or (did, i) in taken:
             continue
+        nxt = by_doc[did]["chunks"][i + 1] if i + 1 < len(by_doc[did]["chunks"]) else ""
+        if nxt and len(out) < 3 and used + len(c) + len(nxt) <= budget:
+            c = c + "\n" + nxt  # the next chunk finishes a table or sentence cut at the chunk edge
+            taken.add((did, i + 1))
+        if used + len(c) > budget:
+            continue
+        taken.add((did, i))
         out.append({"doc": did, "text": c})
         used += len(c)
     return out
