@@ -200,8 +200,9 @@ def _summary(d):
             "textReader": d.get("textReader"), "textInputs": d.get("textInputs"),
             "scores": {y: {k: d["scores"][y][k] for k in ("final", "label", "coverage", "counts", "greyReasons")} for y in ys},
             "events8k": {y: len(v) for y, v in (d.get("events8k") or {}).items()},
-            "grey": [{"id": f["id"], "name": f["name"], "kind": f.get("kind"), "detail": f["results"][ys[-1]].get("detail")}
-                     for f in d["flags"] if f["results"][ys[-1]]["status"] == "GREY"],
+            "grey": [{"id": f["id"], "name": f["name"], "kind": f.get("kind"),
+                      "years": {y: f["results"][y].get("detail") for y in ys if (f["results"].get(y) or {}).get("status") == "GREY"}}
+                     for f in d["flags"] if any((f["results"].get(y) or {}).get("status") == "GREY" for y in ys)],
             "notApplicable": [{"id": f["id"], "name": f["name"]} for f in d["flags"] if f["results"][ys[-1]]["status"] == "NA"],
             "aiRead": [{"id": f["id"], "name": f["name"], "status": f["results"][ys[-1]]["status"], "quote": (f["results"][ys[-1]].get("quote") or "")[:160]}
                        for f in d["flags"] if f["results"][ys[-1]].get("ai")],

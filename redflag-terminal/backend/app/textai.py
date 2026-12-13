@@ -217,6 +217,7 @@ class AIError(Exception):
 # thinkingBudget 0, Gemini 3 takes thinkingLevel; None = the model's default).
 THINK_OPTIONS = [{"thinkingBudget": 0}, {"thinkingLevel": "minimal"}, {"thinkingLevel": "low"}, None]
 _THINK_AT = {}
+USED = {}  # requested model alias → model that actually answered (after quota or setting fallbacks)
 _NO_THINK_CFG = set()  # models that rejected every thinking setting (kept for diagnostics)
 
 
@@ -251,6 +252,7 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
                 if not mt:
                     fin = (out.get("candidates") or [{}])[0].get("finishReason", "")
                     raise AIError(f"Gemini returned no JSON (finishReason {fin or 'unknown'})")
+                USED[model] = out.get("modelVersion") or m_
                 return json.loads(mt.group(0))
             except urllib.error.HTTPError as e:
                 try:
@@ -407,12 +409,18 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 return y, {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader failed ({why}). Re-run to try again."} for f in flags}
         by_id = {a.get("id"): a for a in ans.get("flags", []) if isinstance(a, dict)}
         docmap = {d["id"]: d for d in docs}
+        whole = []  # the full text of this window's filings, for quotes taken from outside the flag's own passages
+
+        def in_filings(q):
+            if not whole:
+                whole.append(_norm(" \n ".join(c for d in docs for c in d["chunks"])))
+            return quote_ok(q, whole[0])
         scale = max([abs(v) for v in (fin.get(y) or {}).values() if isinstance(v, (int, float))] or [0])
         for a in ans.get("inputs", []) or []:
             k = a.get("key") if isinstance(a, dict) else None
             if k not in in_packs or not a.get("found") or not isinstance(a.get("value"), (int, float)):
                 continue
-            if not quote_ok(a.get("quote", ""), _norm(" \n ".join(p["text"] for p in in_packs[k]))):
+            if not (quote_ok(a.get("quote", ""), _norm(" \n ".join(p["text"] for p in in_packs[k]))) or in_filings(a.get("quote", ""))):
                 continue
             v = float(a["value"])
             if scale and abs(v) > 5 * scale:  # rule T4 sanity check
@@ -425,7 +433,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             rid, ps = packs[f["id"]]
             ptext = _norm(" \n ".join(p["text"] for p in ps))
             read_list = ", ".join(d["label"] for d in docs)
-            base = {"sections": f"AI reader ({model}) over: {read_list}", "rule": rid}
+            base = {"sections": f"AI reader ({USED.get(model, model)}) over: {read_list}", "rule": rid}
             rule = rules.get(rid) if rid else None
             if not a.get("found"):
                 if rule and re.search(r"Not applicable if", rule.get("grey", ""), re.I):
@@ -438,7 +446,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                                     "detail": f"Needs filing text: {sp_what(specs, f)} was not found in the filings read ({read_list})."}
                 continue
             quote = (a.get("quote") or "").strip()
-            if not quote_ok(quote, ptext):
+            if not (quote_ok(quote, ptext) or in_filings(quote)):
                 res[f["id"]] = {**base, "status": "GREY", "reason": "text",
                                 "detail": "Needs filing text: the AI answer could not be matched to a sentence in the filing, so it was not used."}
                 continue
@@ -494,7 +502,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():
                 out.setdefault(fid, {})[y] = r
-    status = (f"AI reader on ({model}); filings fetched in {t_fetch:.0f}s"
+    status = (f"AI reader on ({USED.get(model, model)}); filings fetched in {t_fetch:.0f}s"
               + (f"; AI time per year: " + ", ".join(f"{y} {t}s" for y, t in sorted(done_at.items())) if done_at else "")
               + (f"; errors: {errors[0]}" if errors else ""))
     return (out, events, status, got_inputs) if with_inputs else (out, events, status)
