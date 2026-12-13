@@ -41,7 +41,7 @@ def provider():
     return None, None, None
 CACHE = sec.CACHE_DIR / "textai"
 CACHE.mkdir(parents=True, exist_ok=True)
-VERSION = "t2"
+VERSION = "t3"
 
 # Text Flag Rules sheet → which flags each rule governs (matched on the flag's [TEXT] description)
 RULE_KEYS = [
@@ -440,7 +440,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             try:
                 t1 = time.time()
                 progress.mark(f"AI call {y} start ({len(body)} chars)")
-                ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if in_parts else ""))
+                ans = _ask(prov, body, key, model, system=SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object as the flags, as {"flags": [...], "inputs"') if in_parts else ""))
                 cpath.write_text(json.dumps(ans))
                 done_at[y] = round(time.time() - t1, 1)
                 progress.mark(f"AI call {y} done")
@@ -532,7 +532,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         if len(collect) > 1:
             parts = [f"=== WINDOW {y} ===\n{b}" for y, (b, _, _) in sorted(collect.items())]
             any_in = any(v[2] for v in collect.values())
-            sysm = (SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if any_in else "")
+            sysm = (SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object as the flags, as {"flags": [...], "inputs"') if any_in else "")
                     + "\n\nThis request holds several windows (one per year); document ids (D1, D2...) are local to each window. "
                     "Answer with JSON only: {\"years\": {\"<year>\": <the JSON object described above for that window>}}.")
             try:
@@ -666,9 +666,11 @@ Rules: use only the passages; copy the exact sentence or table row you used into
 give the value in US$ millions with its natural sign (expenses and payments as positive amounts); for a flow give the amount
 for the twelve months ending on the window's end date, or for the fiscal year if only an annual figure is stated (then set
 "annual": true); for a balance give the amount on the end date or the latest date stated. If the passages state that the
-item is zero or none, return 0 with that sentence. If you cannot find it, "found": false. Never estimate.
+item is zero or none, return 0 with that sentence. If the filing gives the item only in parts (for example long-term
+debt shown separately for each business, or current and non-current portions), add the parts, quote the rows you added
+(separated by " ... ") and show the sum in "calc". If you cannot find it, "found": false. Never estimate.
 Answer with JSON only: {"inputs":[{"key":..., "found":true|false, "value":number|null, "annual":true|false, "as_of":"YYYY-MM-DD"|null,
-"quote":"...", "doc":"D1"}]}"""
+"quote":"...", "doc":"D1", "calc":"..."}]}"""
 
 
 def read_inputs(cik, ticker, sub, years, period_ends, needs, labels, where, fin, deadline_s=120):
