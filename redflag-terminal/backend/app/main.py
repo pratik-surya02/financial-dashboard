@@ -560,6 +560,22 @@ def debug_full(ticker: str, wait: int = 20):
     return {"done": not th.is_alive(), "stages": list(progress.LOG), **box}
 
 
+@app.get("/api/v1/debug/ai")
+def debug_ai(chars: int = 0):
+    """Times one small call to the AI reader (chars=N pads the prompt to about N characters) and reports any error."""
+    prov, key, model = textai.provider()
+    if not prov:
+        return {"provider": None}
+    t = time.time()
+    try:
+        pad = ("Revenue increased due to higher volume. " * (chars // 40 + 1))[:chars]
+        ans = textai._ask(prov, pad + '\nReturn {"flags":[{"id":"X","found":false}]} as JSON.', key, model, system="Answer with JSON only.")
+        return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "answer": ans,
+                "thinkingOffRejected": sorted(getattr(textai, "_NO_THINK_CFG", set()))}
+    except Exception as e:
+        return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "error": f"{type(e).__name__}: {e}"}
+
+
 @app.get("/api/v1/debug/progress")
 def debug_progress():
     return {"stages": list(progress.LOG)}
