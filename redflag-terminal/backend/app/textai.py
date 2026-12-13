@@ -27,8 +27,9 @@ from datetime import date, timedelta
 from . import sec, progress
 
 MODEL = os.environ.get("RF_TEXT_MODEL", "claude-sonnet-5-5")
-# Free option: Google Gemini (key from aistudio.google.com, no card). "gemini-flash-latest" always points at the current Flash model.
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+# Free option: Google Gemini (key from aistudio.google.com, no card). Flash-Lite is the default: on free keys it has the
+# larger daily allowance, answers in seconds, and read these filings as well as Flash in our checks; Flash is the fallback.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest")
 
 
 def provider():
@@ -270,7 +271,7 @@ def _gemini_once(prompt, key, model, max_tokens, system):
 def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
     """Gemini generateContent with JSON output. Free-tier keys allow a few requests a minute: on 429/503 wait the
     retryDelay Google states (or 20–40 s) and retry; an unknown model name falls back to the Flash-Lite alias."""
-    models = [model] + [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m != model]
+    models = [model] + [m for m in ("gemini-flash-lite-latest", "gemini-flash-latest") if m != model]
     last = None
     for m_ in models:
         busy = 0  # 429/5xx retries on this model

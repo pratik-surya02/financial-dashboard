@@ -22,7 +22,7 @@ Environment variables (Project → Settings → Environment Variables):
 | `RESEND_API_KEY` | Alternative to SMTP for the welcome e-mail | `re_...` |
 | `APP_URL` | Link in the welcome e-mail (defaults to the site that made the request) | `https://redflag.vercel.app` |
 | `WELCOME_EMAIL_ALL=1` | Send the welcome e-mail to every sign-up, not only Gmail addresses | |
-| `GEMINI_API_KEY` | **Free AI filing reader** (Google AI Studio → Get API key; no card). Used when `ANTHROPIC_API_KEY` is not set. Optional `GEMINI_MODEL` (default `gemini-flash-latest`). | `AIza...` |
+| `GEMINI_API_KEY` | **Free AI filing reader** (Google AI Studio → Get API key; no card). Used when `ANTHROPIC_API_KEY` is not set. Optional `GEMINI_MODEL` (default `gemini-flash-lite-latest`; free keys allow a limited number of requests a day, and the app uses one request per company). | `AIza...` |
 | `ANTHROPIC_API_KEY` | **The AI filing reader (paid, preferred when set).** Reads the 10-K, latest 10-Q and 8-Ks of each window for every [TEXT] flag (and tags revenue lines). Without it those flags stay Grey. | `sk-ant-...` |
 | `RF_TEXT_MODEL` | Optional: model for the filing reader (default `claude-sonnet-5-5`) | `claude-haiku-5-5` |
 
