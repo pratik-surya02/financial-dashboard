@@ -213,14 +213,19 @@ class AIError(Exception):
     pass
 
 
-_NO_THINK_CFG = set()  # models that rejected the thinking setting
+# Thinking settings tried in order per model; a 400 from a model moves it to the next one (Gemini 2.5 takes
+# thinkingBudget 0, Gemini 3 takes thinkingLevel; None = the model's default).
+THINK_OPTIONS = [{"thinkingBudget": 0}, {"thinkingLevel": "minimal"}, {"thinkingLevel": "low"}, None]
+_THINK_AT = {}
+_NO_THINK_CFG = set()  # models that rejected every thinking setting (kept for diagnostics)
 
 
 def _gemini_once(prompt, key, model, max_tokens, system):
     gen = {"temperature": 0, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}
-    if model not in _NO_THINK_CFG:
-        # Reading quoted passages needs no long reasoning; thinking off makes each call several times faster.
-        gen["thinkingConfig"] = {"thinkingBudget": 0}
+    opt = THINK_OPTIONS[min(_THINK_AT.get(model, 0), len(THINK_OPTIONS) - 1)]
+    if opt:
+        # Reading quoted passages needs little reasoning; minimal thinking makes each call several times faster.
+        gen["thinkingConfig"] = opt
     body = json.dumps({"system_instruction": {"parts": [{"text": system or SYSTEM}]},
                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": gen}).encode()
@@ -236,7 +241,8 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
     models = [model] + [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m != model]
     last = None
     for m_ in models:
-        for attempt in range(4):
+        busy = 0  # 429/5xx retries on this model
+        for attempt in range(8):
             try:
                 out = _gemini_once(prompt, key, m_, max_tokens, system)
                 parts = ((out.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
@@ -255,14 +261,17 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
                 last = AIError(f"Gemini HTTP {e.code}: {msg}")
                 if e.code == 404:
                     break  # model name not available on this key: try the next alias
-                if e.code == 400 and m_ not in _NO_THINK_CFG and "thinking" in msg.lower():
-                    _NO_THINK_CFG.add(m_)  # this model does not accept thinkingBudget 0: retry with its default
+                if e.code == 400 and _THINK_AT.get(m_, 0) < len(THINK_OPTIONS) - 1:
+                    _THINK_AT[m_] = _THINK_AT.get(m_, 0) + 1  # try the next thinking setting (does not use up an attempt)
+                    if THINK_OPTIONS[_THINK_AT[m_]] is None:
+                        _NO_THINK_CFG.add(m_)
                     continue
                 if e.code == 429 and re.search(r"per ?day|PerDay|daily", json.dumps(err), re.I):
                     last = AIError(f"Gemini daily free quota used up on {m_}: {msg}")
                     break  # waiting will not help today: try the next model, which has its own quota
-                if e.code in (429, 500, 503) and attempt < 2:
-                    delay = 20 * (attempt + 1)
+                if e.code in (429, 500, 503) and busy < 2:
+                    busy += 1
+                    delay = 20 * busy
                     for d in err.get("details", []) or []:
                         rd = str(d.get("retryDelay", ""))
                         if rd.endswith("s"):
@@ -272,6 +281,8 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
                                 pass
                     time.sleep(delay)
                     continue
+                if e.code == 400:
+                    break  # this model rejects the request with every setting: try the next model
                 raise last from None
             except AIError as e:
                 last = e

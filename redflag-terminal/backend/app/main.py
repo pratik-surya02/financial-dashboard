@@ -561,9 +561,12 @@ def debug_full(ticker: str, wait: int = 20):
 
 
 @app.get("/api/v1/debug/ai")
-def debug_ai(chars: int = 0):
+def debug_ai(chars: int = 0, model: str | None = None, think: int | None = None):
     """Times one small call to the AI reader (chars=N pads the prompt to about N characters) and reports any error."""
-    prov, key, model = textai.provider()
+    prov, key, model0 = textai.provider()
+    model = model or model0
+    if think is not None:
+        textai._THINK_AT[model] = think
     if not prov:
         return {"provider": None}
     t = time.time()
@@ -574,6 +577,8 @@ def debug_ai(chars: int = 0):
             import urllib.error
             try:
                 ans = textai._gemini_once(prompt, key, model, 200, "Answer with JSON only.")
+                ans = {"text": "".join(p.get("text", "") for p in ((ans.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])[:300],
+                       "modelVersion": ans.get("modelVersion"), "thinking": textai.THINK_OPTIONS[min(textai._THINK_AT.get(model, 0), 3)]}
             except urllib.error.HTTPError as he:
                 return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "http": he.code,
                         "error": (he.read() or b"")[:600].decode("utf-8", "ignore")}

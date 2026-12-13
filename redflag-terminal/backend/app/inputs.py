@@ -120,7 +120,8 @@ inp("ar", "Accounts receivable, net", "instant", "BS", ["AccountsReceivableNetCu
 inp("arAllow", "Allowance for credit losses (receivables)", "instant", "BS", ["AccountsReceivableAllowanceForCreditLossCurrent", "AllowanceForDoubtfulAccountsReceivableCurrent"])
 inp("ca", "Total current assets", "instant", "BS", ["AssetsCurrent"])
 inp("cl", "Total current liabilities", "instant", "BS", ["LiabilitiesCurrent"])
-inp("ap", "Accounts payable", "instant", "BS", ["AccountsPayableCurrent", "AccountsPayableTradeCurrent"])
+inp("ap", "Accounts payable", "instant", "BS", ["AccountsPayableCurrent", "AccountsPayableTradeCurrent"],
+    fallback=lambda r, y: r.combo(y, ["apAccrued"], allow_na=False), fallback_text="Combined line: accounts payable and accrued liabilities (rule C4)")
 inp("accrued", "Accrued liabilities, current", "instant", "BS", ["AccruedLiabilitiesCurrent", "OtherAccruedLiabilitiesCurrent"],
     fallback=lambda r, y: r.combo(y, ["apAccrued"], allow_na=False), fallback_text="Combined line: accounts payable and accrued liabilities (rule C4)")
 inp("apAccrued", "Accounts payable and accrued liabilities (combined line)", "instant", "BS", ["AccountsPayableAndAccruedLiabilitiesCurrent"])
