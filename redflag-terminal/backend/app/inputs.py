@@ -305,7 +305,8 @@ inp("claimsPayable", "Medical claims payable", "instant", "BS", ["LiabilityForCl
 # real estate
 inp("rentRev", "Rental revenue", "flow", "IS", ["OperatingLeaseLeaseIncome", "OperatingLeasesIncomeStatementLeaseRevenue", "RealEstateRevenueNet"])
 inp("propOpex", "Property operating expenses", "flow", "IS", ["DirectCostsOfLeasedAndRentedPropertyOrEquipment", "CostOfOtherPropertyOperatingExpense", "OperatingCostsAndExpenses"])
-inp("slRent", "Straight-line rent adjustment", "flow", "IS", ["StraightLineRent", "StraightLineRentAdjustments"])
+inp("slRent", "Straight-line rent adjustment", "flow", "IS", ["StraightLineRent", "StraightLineRentAdjustments"],
+    fallback=lambda r, y: r.company_line(y, "slRent", r"straight[- ]?line", need_word=None), fallback_text="Company tag: straight-line rent line (rule C1)")
 inp("slRec", "Straight-line rent receivable", "instant", "BS", ["DeferredRentReceivablesNet"])
 inp("reGross", "Real estate at cost", "instant", "BS", ["RealEstateInvestmentPropertyAtCost"])
 inp("reNet", "Real estate, net", "instant", "BS", ["RealEstateInvestmentPropertyNet"])

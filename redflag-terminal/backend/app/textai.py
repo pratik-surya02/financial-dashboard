@@ -246,6 +246,8 @@ class AIError(Exception):
 # thinkingBudget 0, Gemini 3 takes thinkingLevel; None = the model's default).
 THINK_OPTIONS = [{"thinkingLevel": "low"}, {"thinkingBudget": 2048}, {"thinkingLevel": "minimal"}, None]
 _THINK_AT = {}
+import collections
+IN_STATS = collections.Counter()  # C9 answers by outcome (diagnostics, shown in the status line)
 USED = {}  # requested model alias → model that actually answered (after quota or setting fallbacks)
 _NO_THINK_CFG = set()  # models that rejected every thinking setting (kept for diagnostics)
 
@@ -341,6 +343,10 @@ def quote_ok(quote, docs_text):
         return False
     if q in docs_text:
         return True
+    segs = [_norm(x) for x in re.split(r"\.\.\.|…|\[\.\.\.\]", quote or "")]
+    segs = [x for x in segs if len(x.split()) >= 3]
+    if len(segs) > 1 and all(x in docs_text for x in segs) and sum(len(x.split()) for x in segs) >= 6:
+        return True  # an ellipsis joins exact pieces of the filing
     words = q.split()
     if len(words) < 8:
         return False
@@ -359,6 +365,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
     needs, labels, where = needs or {}, labels or {}, where or {}
     got_inputs = {}
     errors = []
+    IN_STATS.clear()
     prov, key, model = provider()
     t0 = time.time()
     filings = filings_list(sub)
@@ -445,15 +452,31 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 whole.append(_norm(" \n ".join(c for d in docs for c in d["chunks"])))
             return quote_ok(q, whole[0])
         scale = max([abs(v) for v in (fin.get(y) or {}).values() if isinstance(v, (int, float))] or [0])
-        for a in ans.get("inputs", []) or []:
+        ins = ans.get("inputs") or []
+        if isinstance(ins, dict):  # {"key": {...}} instead of a list
+            ins = [{"key": k_, **v_} for k_, v_ in ins.items() if isinstance(v_, dict)]
+        for a in ins:
             k = a.get("key") if isinstance(a, dict) else None
-            if k not in in_packs or not a.get("found") or not isinstance(a.get("value"), (int, float)):
+            val = a.get("value") if isinstance(a, dict) else None
+            if isinstance(val, str):
+                try:
+                    val = float(val.replace(",", "").replace("$", "").strip("() ")) * (-1 if val.strip().startswith("(") else 1)
+                except ValueError:
+                    val = None
+            if k not in in_packs:
+                IN_STATS["unknown key"] += 1
+                continue
+            if not a.get("found") or not isinstance(val, (int, float)):
+                IN_STATS["not found"] += 1
                 continue
             if not (quote_ok(a.get("quote", ""), _norm(" \n ".join(p["text"] for p in in_packs[k]))) or in_filings(a.get("quote", ""))):
+                IN_STATS["quote not in filing"] += 1
                 continue
-            v = float(a["value"])
+            v = float(val)
             if scale and abs(v) > 5 * scale:  # rule T4 sanity check
+                IN_STATS["failed size check"] += 1
                 continue
+            IN_STATS["used"] += 1
             d = docmap.get(a.get("doc")) or (docmap.get(in_packs[k][0]["doc"]) if in_packs[k] else None)
             got_inputs[(k, y)] = {"val": v, "quote": a["quote"], "src": d["src"] if d else None, "annual": bool(a.get("annual")), "asOf": a.get("as_of")}
         res = {}
@@ -533,6 +556,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
                 out.setdefault(fid, {})[y] = r
     status = (f"AI reader on ({USED.get(model, model)}); filings fetched in {t_fetch:.0f}s"
               + (f"; AI time per year: " + ", ".join(f"{y} {t}s" for y, t in sorted(done_at.items())) if done_at else "")
+              + (f"; inputs: " + ", ".join(f"{k} {v}" for k, v in IN_STATS.items()) if IN_STATS else "")
               + (f"; errors: {errors[0]}" if errors else ""))
     return (out, events, status, got_inputs) if with_inputs else (out, events, status)
 
