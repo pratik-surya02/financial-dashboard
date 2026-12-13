@@ -569,7 +569,16 @@ def debug_ai(chars: int = 0):
     t = time.time()
     try:
         pad = ("Revenue increased due to higher volume. " * (chars // 40 + 1))[:chars]
-        ans = textai._ask(prov, pad + '\nReturn {"flags":[{"id":"X","found":false}]} as JSON.', key, model, system="Answer with JSON only.")
+        prompt = pad + '\nReturn {"flags":[{"id":"X","found":false}]} as JSON.'
+        if prov == "gemini":  # one raw attempt, no retries, so the real status shows within seconds
+            import urllib.error
+            try:
+                ans = textai._gemini_once(prompt, key, model, 200, "Answer with JSON only.")
+            except urllib.error.HTTPError as he:
+                return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "http": he.code,
+                        "error": (he.read() or b"")[:600].decode("utf-8", "ignore")}
+        else:
+            ans = textai._ask(prov, prompt, key, model, system="Answer with JSON only.")
         return {"provider": prov, "model": model, "seconds": round(time.time() - t, 1), "answer": ans,
                 "thinkingOffRejected": sorted(getattr(textai, "_NO_THINK_CFG", set()))}
     except Exception as e:
