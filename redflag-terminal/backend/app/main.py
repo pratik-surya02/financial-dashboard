@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import json
+import re
 import os
 
 from .inputs import CORE, NEVER_FROM_TEXT, READ_BEFORE_ZERO, Value
@@ -592,7 +593,7 @@ def debug_ai(chars: int = 0, model: str | None = None, think: int | None = None)
 
 
 @app.get("/api/v1/debug/passages/{ticker}")
-def debug_passages(ticker: str, flag: str, end: str):
+def debug_passages(ticker: str, flag: str, end: str, grep: str | None = None):
     """The passages the AI reader would get for one [TEXT] flag in the window ending `end` (YYYY-MM-DD)."""
     _, info = _lookup(ticker.strip().upper())
     cik = info["cik"]
@@ -606,7 +607,16 @@ def debug_passages(ticker: str, flag: str, end: str):
     docs = textai._docs(cik, jobs[0], texts)
     kws, phrases = textai._keywords(f, sp.what, rule)
     ps = textai.retrieve(docs, f, sp.what, rule)
-    return {"docs": [{"id": d["id"], "label": d["label"], "chunks": len(d["chunks"]), "chars": sum(len(c) for c in d["chunks"])} for d in docs],
+    hits = []
+    if grep:
+        for d in docs:
+            for c in d["chunks"]:
+                for m in re.finditer(grep, c, re.I):
+                    hits.append({"doc": d["id"], "text": c[max(0, m.start() - 150): m.end() + 150]})
+                    if len(hits) >= 12:
+                        break
+    return {"grep": hits,
+            "docs": [{"id": d["id"], "label": d["label"], "chunks": len(d["chunks"]), "chars": sum(len(c) for c in d["chunks"])} for d in docs],
             "what": sp.what, "rule": rule, "keywords": kws, "phrases": phrases,
             "passages": [{"doc": p["doc"], "text": p["text"][:700]} for p in ps]}
 
