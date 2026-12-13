@@ -167,7 +167,7 @@ def retrieve(docs, flag, spec_what, rule, k=5, budget=9000):
     Words are weighted by how rare they are in this window's filings (a passage with 'occupancy' beats ten passages
     with 'property'), and words from what the flag needs count double."""
     kws, phrases = _keywords(flag, spec_what, rule)
-    core = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", spec_what)}
+    core = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", f"{spec_what} {flag.get('name', '')}")} - STOP
     lows = []
     for d in docs:
         if "lc" not in d:
@@ -189,7 +189,7 @@ def retrieve(docs, flag, spec_what, rule, k=5, budget=9000):
                 continue
             score = sum(weight[w] for w in hits) + 6 * ph + (0.5 if re.search(r"\$\s?\d|\d[\d,]{3,}|\d+(\.\d+)?\s?%", lc) else 0)
             # a word the flag needs standing next to a figure ("occupancy was 98.7%") is the strongest signal
-            score += sum(3.0 for w in hits if w in core and re.search(re.escape(w) + r".{0,80}?\d|\d[^\n]{0,80}?" + re.escape(w), lc))
+            score += sum(weight[w] for w in hits if w in core and re.search(re.escape(w) + r"[^\n]{0,80}?\d|\d[^\n]{0,80}?" + re.escape(w), lc))
             scored.append((score, d["id"], i, d["chunks"][i]))
     scored.sort(key=lambda t: -t[0])
     by_doc = {d["id"]: d for d in docs}
