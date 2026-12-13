@@ -258,13 +258,16 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
                 if e.code == 400 and m_ not in _NO_THINK_CFG and "thinking" in msg.lower():
                     _NO_THINK_CFG.add(m_)  # this model does not accept thinkingBudget 0: retry with its default
                     continue
-                if e.code in (429, 500, 503) and attempt < 3:
+                if e.code == 429 and re.search(r"per ?day|PerDay|daily", json.dumps(err), re.I):
+                    last = AIError(f"Gemini daily free quota used up on {m_}: {msg}")
+                    break  # waiting will not help today: try the next model, which has its own quota
+                if e.code in (429, 500, 503) and attempt < 2:
                     delay = 20 * (attempt + 1)
                     for d in err.get("details", []) or []:
                         rd = str(d.get("retryDelay", ""))
                         if rd.endswith("s"):
                             try:
-                                delay = min(65.0, float(rd[:-1]) + 1)
+                                delay = min(40.0, float(rd[:-1]) + 1)
                             except ValueError:
                                 pass
                     time.sleep(delay)
@@ -278,8 +281,10 @@ def _call_gemini(prompt, key, model, max_tokens=8000, system=None):
     raise last or AIError("Gemini call failed")
 
 
-def _ask(prov, prompt, key, model, system=None):
-    return _call_gemini(prompt, key, model, system=system) if prov == "gemini" else _call_claude(prompt, key, system=system)
+def _ask(prov, prompt, key, model, system=None, max_tokens=None):
+    if prov == "gemini":
+        return _call_gemini(prompt, key, model, system=system, max_tokens=max_tokens or 8000)
+    return _call_claude(prompt, key, system=system, max_tokens=max_tokens or 4000)
 
 
 def _norm(s):
@@ -330,7 +335,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
     t_fetch = time.time() - t0
     done_at = {}
 
-    def run_year(y):
+    def run_year(y, collect=None):
         docs = []
         for n, (label, f, kind) in enumerate(all_jobs[y], 1):
             t = texts.get((f["accessionNumber"], kind))
@@ -374,6 +379,9 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
             body = head + ("\n".join(prompt_parts) if prompt_parts else "(none)")
             if in_parts:
                 body += "\n\nInputs (Part 2):\n" + "\n".join(in_parts)
+            if collect is not None:  # batch mode: hand the prompt back, the caller asks once for all years
+                collect[y] = (body, cpath, bool(in_parts))
+                return y, None
             try:
                 t1 = time.time()
                 progress.mark(f"AI call {y} start ({len(body)} chars)")
@@ -438,7 +446,39 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
         return y, res
 
     out = {}
-    # Years run in parallel; free Gemini keys allow ~10 requests a minute, and a 429 waits for the retryDelay it names.
+    if prov == "gemini":
+        # Free Gemini keys allow only a few requests a day (20 on Flash), so every year of a company goes in ONE request.
+        collect = {}
+        for y in years:
+            run_year(y, collect)
+        if len(collect) > 1:
+            parts = [f"=== WINDOW {y} ===\n{b}" for y, (b, _, _) in sorted(collect.items())]
+            any_in = any(v[2] for v in collect.values())
+            sysm = (SYSTEM + ("\n\nPart 2 — " + INPUT_SYSTEM.replace('Answer with JSON only: {"inputs"', 'Put these in the same JSON object under "inputs": [{"key"') if any_in else "")
+                    + "\n\nThis request holds several windows (one per year); document ids (D1, D2...) are local to each window. "
+                    "Answer with JSON only: {\"years\": {\"<year>\": <the JSON object described above for that window>}}.")
+            try:
+                t1 = time.time()
+                progress.mark(f"AI call for {len(collect)} years start ({sum(len(p) for p in parts)} chars)")
+                ans = _ask(prov, "\n\n".join(parts), key, model, system=sysm, max_tokens=24000)
+                for y, (_, cpath, _) in collect.items():
+                    one = (ans.get("years") or {}).get(str(y))
+                    if isinstance(one, dict):
+                        cpath.write_text(json.dumps(one))
+                done_at["all years"] = round(time.time() - t1, 1)
+                progress.mark("AI call for all years done")
+            except Exception as e:
+                why = str(e) if isinstance(e, AIError) else type(e).__name__
+                errors.append(why)
+                progress.mark(f"AI call failed: {why}")
+                if isinstance(e, AIError) and "quota" in why.lower():
+                    res = {f["id"]: {"status": "GREY", "reason": "text", "detail": f"Needs filing text: the AI reader's free daily quota is used up ({why}). Re-run later."} for f in flags}
+                    for y in years:
+                        for fid, r in res.items():
+                            out.setdefault(fid, {})[y] = r
+                    status = f"AI reader on ({model}); errors: {why}"
+                    return (out, events, status, got_inputs) if with_inputs else (out, events, status)
+    # Years run in parallel (cache hits after the batch call above).
     with cf.ThreadPoolExecutor(max_workers=3) as ex:
         for y, res in ex.map(run_year, years):
             for fid, r in res.items():

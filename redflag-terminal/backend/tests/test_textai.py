@@ -116,9 +116,55 @@ def test_gemini():
     print("GEMINI READER TEST PASSES", r["status"])
 
 
+def test_gemini_batch_and_quota():
+    """Gemini: all years of a company in ONE request; a used-up daily quota fails fast (no waiting) with a clear reason."""
+    import io
+    import json as _j
+    import shutil
+    import urllib.error
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ["GEMINI_API_KEY"] = "g-test"
+    slept = []
+    textai.time.sleep = lambda s: slept.append(s)
+    one = {"flags": [{"id": "S1.1-04-2", "found": True, "value": 2.0, "unit": "%", "doc": "D1",
+                      "quote": "we changed the estimated useful lives of our servers from four to six years"}]}
+    mode = {"quota": False, "n": 0}
+
+    class Ctx(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def fake(req, timeout=0):
+        mode["n"] += 1
+        if mode["quota"]:
+            body = _j.dumps({"error": {"code": 429, "message": "Quota exceeded for metric generate_content_free_tier_requests, limit: 20",
+                                       "details": [{"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},
+                                                   {"retryDelay": "1476s"}]}}).encode()
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(body))
+        txt = _j.dumps({"years": {"2025": one, "2026": one}})
+        return Ctx(_j.dumps({"candidates": [{"content": {"parts": [{"text": txt}]}}]}).encode())
+    textai.urllib.request.urlopen = fake
+    F = {f["id"]: f for f in engine.FLAGS}
+    args = ("320193", "GEMB", SUB, [2025, 2026], ["2026-01-31", "2026-03-31"], [F["S1.1-04-2"]], {"S1.1-04-2": engine.SPEC_OF["S1.1-04-2"]},
+            engine.LIB["textRules"], {2025: {"Pre-tax income": 6000.0}, 2026: {"Pre-tax income": 6000.0}}, None)
+    shutil.rmtree(textai.CACHE, ignore_errors=True)
+    textai.CACHE.mkdir(parents=True, exist_ok=True)
+    out, _, status = textai.read(*args)
+    assert mode["n"] == 1, mode
+    assert out["S1.1-04-2"][2025]["status"] == "Y" and out["S1.1-04-2"][2026]["status"] == "Y", out
+    shutil.rmtree(textai.CACHE, ignore_errors=True)
+    textai.CACHE.mkdir(parents=True, exist_ok=True)
+    mode.update(quota=True, n=0)
+    out, _, status = textai.read(*args)
+    r = out["S1.1-04-2"][2026]
+    assert r["status"] == "GREY" and "quota" in r["detail"] and not slept and mode["n"] <= 2, (r, slept, mode)
+    print("GEMINI BATCH + QUOTA TEST PASSES", mode["n"], "requests")
+
+
 if __name__ == "__main__":
     import shutil
     shutil.rmtree(textai.CACHE, ignore_errors=True)
     textai.CACHE.mkdir(parents=True, exist_ok=True)
     main()
     test_gemini()
+    test_gemini_batch_and_quota()
