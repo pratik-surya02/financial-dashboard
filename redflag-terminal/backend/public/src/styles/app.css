@@ -48,6 +48,10 @@ select.input.sm, .input.sm { height: 30px; font-size: 13px; padding: 0 8px; }
 .sig.GREY i { background: transparent; border: 1.5px solid var(--na); }
 .sig.NA i { background: transparent; border: 1.5px dashed #B6C0CC; border-radius: 50%; }
 .sig.NA { color: var(--faint); }
+.sig.PENDING i { background: transparent; border: 2px solid var(--action); border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+.sig.PENDING { color: var(--action-ink); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hc .PENDING { background: #DCE6FB; }
 .sig.G { color: var(--g); } .sig.Y { color: #8F6905; } .sig.R { color: var(--r); } .sig.GREY { color: var(--slate); }
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--na-bg); color: var(--ink-2); white-space: nowrap; }
 .pill.G { background: var(--g-bg); color: var(--g); } .pill.Y { background: var(--y-bg); color: #8F6905; } .pill.R { background: var(--r-bg); color: var(--r); }

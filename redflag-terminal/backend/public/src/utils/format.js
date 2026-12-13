@@ -37,7 +37,7 @@
   }
   const big = v => { if (v == null || !isFinite(v)) return '—'; const a = Math.abs(v);
     return a >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : a >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M'; };
-  const WORD = { G: 'Green', Y: 'Yellow', R: 'Red', GREY: 'Grey', NA: 'Not applicable' };
+  const WORD = { G: 'Green', Y: 'Yellow', R: 'Red', GREY: 'Grey', NA: 'Not applicable', PENDING: 'Reading…' };
   const sig = (st, text) => `<span class="sig ${st}"><i aria-hidden="true"></i>${esc(text == null ? WORD[st] : text)}</span>`;
   const GREY_REASON = { na: 'Not applicable', notfound: 'Not found in filing data', text: 'Needs filing text', small: 'Starting amount too small',
     nm: 'Starting amount too small', check: 'Failed data check', history: 'Not enough filings', noeval: 'Needs filing text' };

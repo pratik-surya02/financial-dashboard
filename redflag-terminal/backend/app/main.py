@@ -162,8 +162,9 @@ def get_quote(ticker: str):
 
 
 @app.get("/api/v1/analyze/{ticker}")
-def analyze_get(ticker: str):
-    return analyze(AnalyzeRequest(ticker=ticker))
+def analyze_get(ticker: str, mode: str = "fast"):
+    req = AnalyzeRequest(ticker=ticker)
+    return analyze_full(req) if mode == "full" else analyze(req)
 
 
 LAST = sec.CACHE_DIR / "last"
@@ -196,10 +197,22 @@ def last_report(ticker: str, part: str = "summary"):
 
 @app.post("/api/v1/analyze")
 def analyze(req: AnalyzeRequest):
+    """Step 1 (fast): XBRL figures, TTM periods and every calculated flag. Text and event flags come back as PENDING."""
+    return _run(req, "fast")
+
+
+@app.post("/api/v1/analyze/full")
+def analyze_full(req: AnalyzeRequest):
+    """Step 2: the same report plus the filing text (10-K, latest 10-Q, 8-Ks): gate flags, the AI reader for [TEXT] flags
+    and untagged inputs (rule C9). The dashboard calls this in the background after step 1."""
+    return _run(req, "full")
+
+
+def _run(req, mode):
     try:
-        out = _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {})
+        out = _analyze(req.ticker.strip().upper(), req.tags or {}, req.forceSub, req.thresholds or {}, mode=mode)
         try:
-            if not req.tags and not req.forceSub and not req.thresholds:
+            if mode == "full" and not req.tags and not req.forceSub and not req.thresholds:
                 (LAST / f"{out['ticker']}.json").write_text(json.dumps(out, default=str))
         except Exception:
             pass
@@ -210,7 +223,7 @@ def analyze(req: AnalyzeRequest):
         raise HTTPException(502, f"Could not analyze {req.ticker.upper()}: {type(e).__name__}: {e}")
 
 
-def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
+def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode="full"):
     thresholds = thresholds or {}
     t0 = time.time()
     ticker, info = _lookup(ticker)
@@ -218,6 +231,13 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         raise HTTPException(404, f"{ticker} is not an SEC-registered ticker.")
     cik = info["cik"]
     sub = sec.submissions(cik)
+    forms_ = (sub.get("filings", {}).get("recent", {}) or {}).get("form", [])[:400]
+    if not any(f in ("10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT") for f in forms_):  # rule C20
+        if any(f in ("20-F", "40-F", "20-F/A", "40-F/A") for f in forms_):
+            raise HTTPException(422, f"{ticker} files annual reports on Form 20-F or 40-F (a foreign private issuer). The Industry Map is built for "
+                                     "10-K and 10-Q filers, so this company is out of scope (rule C20).")
+        raise HTTPException(422, f"{ticker} has no 10-K or 10-Q filings on SEC EDGAR (for example a fund, trust or recently listed company), "
+                                 "so the screen cannot run (rule B14).")
     filing = sec.latest_filing(sub)
     if not filing:
         raise HTTPException(422, f"No annual report (10-K / 20-F) found for {ticker}.")
@@ -319,10 +339,12 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         fin[y] = {"pretax": g("pretax"), "ebit": g("ebit"), "eq": g("eq")}
         fin_ai[y] = {label: round(g(k), 1) for k, label in AI_FIG if k in engine.INPUTS and g(k) is not None}
     pe = R.period_ends[-len(years):]
-    try:
-        text_results = textflags.run(cik, sub, pe, years, readers=readers, fin=fin) if need_text else {}
-    except Exception as e:  # filing text unreadable: gate flags go Grey, the numeric report still loads
-        text_results = {"_error": str(type(e).__name__)}
+    text_results = None  # fast mode: text and event flags are PENDING until step 2
+    if mode == "full":
+        try:
+            text_results = textflags.run(cik, sub, pe, years, readers=readers, fin=fin) if need_text else {}
+        except Exception as e:  # filing text unreadable: gate flags go Grey, the numeric report still loads
+            text_results = {"_error": str(type(e).__name__)}
     # ---- First pass: every calculated and gate flag (they do not depend on the AI reader) ----
     text_flags = [f for f in sel["flags"] if engine.SPEC_OF.get(f["id"]) is not None and engine.SPEC_OF[f["id"]].kind == "text"]
     text_ids = {f["id"] for f in text_flags}
@@ -345,6 +367,15 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
     # ---- AI reader: [TEXT] flags and C9 inputs together, one call per year (10-K, latest 10-Q, 8-Ks of each window) ----
     ai_status, events, c9_status, got = "AI reader off", {}, "off", {}
     try:
+        filings_ = textai.filings_list(sub)
+        events = {y: textai.events_8k(textai.window_filings(filings_, e)[2], cik) for y, e in zip(years, pe)}
+    except Exception:
+        events = {}
+    if mode != "full":
+        ai_status = "pending" if textai.provider()[0] else "AI reader off (no ANTHROPIC_API_KEY or GEMINI_API_KEY set)"
+    try:
+        if mode != "full":
+            raise StopIteration
         ai, events, ai_status, got = textai.read(
             cik, ticker, sub, years, pe, [{**f, **(thresholds.get(f["id"]) or {})} for f in text_flags],
             {f["id"]: engine.SPEC_OF[f["id"]] for f in text_flags}, engine.LIB.get("textRules", []), fin_ai,
@@ -355,9 +386,11 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
             for y, r in by_year.items():
                 if r["status"] != "GREY" or not cur.get(y) or cur[y].get("status") == "GREY":
                     cur[y] = r
+    except StopIteration:
+        pass
     except Exception as e:
         ai_status = f"AI reader failed ({type(e).__name__}); rule-based readers used"
-    if not textai.provider()[0]:
+    if mode == "full" and not textai.provider()[0]:
         for f in text_flags:
             for y in years:
                 r = text_results.get(f["id"], {}).get(y)
@@ -382,7 +415,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
     # Rule C8 after the text has been read: an input still missing that has never appeared in five years of filings
     # (XBRL or text) means the item does not exist for this company → Not applicable, not Grey.
-    reader_on = bool(textai.provider()[0])
+    reader_on = mode == "full"
     for fid, res_ in results.items():
         for y in years:
             r_ = res_["years"][y]
@@ -437,6 +470,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None):
         "flags": flags_out, "scores": scores,
         "checks": [c for c in R.checks.values() if c["year"] in years],
         "events8k": events,
+        "phase": mode,
         "textReader": ai_status,
         "textInputs": c9_status,
         "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],

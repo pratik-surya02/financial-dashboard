@@ -3,7 +3,7 @@
 (function () {
   const V = window.RFV = window.RFV || {};
   const f = () => window.RF_FMT;
-  V.DEFAULT_FILTERS = () => ({ status: ['R', 'Y', 'G', 'GREY', 'NA'], cat: 'ALL', sub: 'ALL', basis: 'ALL', grey: 'ALL', q: '', custom: false, changed: false });
+  V.DEFAULT_FILTERS = () => ({ status: ['R', 'Y', 'G', 'GREY', 'NA', 'PENDING'], cat: 'ALL', sub: 'ALL', basis: 'ALL', grey: 'ALL', q: '', custom: false, changed: false });
 
   function greyKey(r) { return r.status === 'GREY' ? (f().GREY_REASON[r.reason] || 'Needs filing text') : null; }
 

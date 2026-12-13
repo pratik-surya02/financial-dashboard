@@ -356,6 +356,10 @@ def evaluate(flag, C: Calc, years, text_results, custom=None):
         for y in years:
             out["years"][y] = {"status": "GREY", "reason": "text", "detail": GREY_TEXT["text"]}
         return out
+    if spec.kind in ("text", "gate") and text_results is None:  # step 1 of 2: the filing text is read in the background
+        for y in years:
+            out["years"][y] = {"status": "PENDING", "detail": "Reading the 10-K, 10-Q and 8-K text for this flag…"}
+        return out
     if spec.kind in ("text", "gate"):
         key = spec.what if spec.kind == "gate" else flag["id"]
         src = text_results.get(key, {})
@@ -565,7 +569,8 @@ def score(selection, results, years, year_shares=None):
             p["effWeight"] = (p["share"] / live_share) if (live_share and p["score"] is not None) else 0
         raw = sum(p["effWeight"] * p["score"] for p in live) if live_share else None
         statuses = [results[f["id"]]["years"][y]["status"] for f in selection["flags"]
-                    if results[f["id"]]["years"][y]["status"] != "NA"]  # rule C8 / Part E rule 6: Not applicable is not selected
+                    if results[f["id"]]["years"][y]["status"] not in ("NA", "PENDING")]
+        n_pending = sum(1 for f in selection["flags"] if results[f["id"]]["years"][y]["status"] == "PENDING")  # rule C8 / Part E rule 6: Not applicable is not selected
         n_na = sum(1 for f in selection["flags"] if results[f["id"]]["years"][y]["status"] == "NA")
         crit_red = [f["id"] for f in selection["flags"] if f["gate"] and results[f["id"]]["years"][y]["status"] == "R"]
         final = min(raw, SET["criticalCap"]) if (raw is not None and crit_red) else raw
@@ -587,6 +592,6 @@ def score(selection, results, years, year_shares=None):
         out[y] = {"raw": raw, "final": final, "label": label, "band": band_, "capApplied": bool(crit_red) and raw is not None and raw > SET["criticalCap"],
                   "criticalRed": crit_red, "coverage": coverage, "lowConfidence": low,
                   "graded": graded_n, "selected": len(statuses), "greyReasons": grey_reasons,
-                  "counts": {**{k: statuses.count(k) for k in ("G", "Y", "R", "GREY")}, "NA": n_na},
+                  "counts": {**{k: statuses.count(k) for k in ("G", "Y", "R", "GREY")}, "NA": n_na, "PENDING": n_pending},
                   "subs": per_sub, "reweighted": len(live) < len(per_sub)}
     return out

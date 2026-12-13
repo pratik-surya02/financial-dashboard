@@ -18,7 +18,7 @@
     const heat = `<table class="t heat"><thead><tr><th>Category</th>${d.years.map((yy, i) => `<th class="r">Year ${i + 1}</th>`).join('')}</tr></thead><tbody>
       ${cats.map(([c]) => `<tr class="click" data-cat="${e(c)}"><td>${e(c)}</td>${d.years.map(yy => {
         const st = d.flags.filter(x => x.catDisplay === c).map(x => x.results[yy].status);
-        const order = { R: 0, Y: 1, G: 2, GREY: 3, NA: 4 };
+        const order = { R: 0, Y: 1, G: 2, GREY: 3, NA: 4, PENDING: 5 };
         return `<td class="r"><span class="hc" aria-label="${st.map(s => F.WORD[s]).join(', ')}">${st.sort((a, b) => order[a] - order[b]).map(s => `<span class="${s}"></span>`).join('')}</span></td>`;
       }).join('')}</tr>`).join('')}</tbody></table>`;
 

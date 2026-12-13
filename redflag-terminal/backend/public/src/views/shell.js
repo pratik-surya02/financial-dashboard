@@ -22,11 +22,11 @@
   };
 
   V.Loading = function (t, step) {
-    const steps = ['Reading SEC EDGAR filings (10-K, 10-Q, 8-K)', 'Splitting revenue by sub-industry and applying the 20% gate',
-      'Building Year 1–3 TTM figures and running the data checks', 'Reading filing text for event flags', 'Grading flags and scoring each year'];
+    const steps = ['Reading SEC EDGAR XBRL data (10-K and 10-Q figures)', 'Splitting revenue by sub-industry and applying the 20% gate',
+      'Building Year 1–3 TTM figures and running the data checks', 'Grading the calculated flags', 'Opening the report (filing text is read next, in the background)'];
     return `<div class="loading" role="status" aria-live="polite"><div class="box"><h3>Screening ${f().esc(t)}</h3>
       <ul class="steps">${steps.map((s, i) => `<li class="${i < step ? 'done' : i === step ? 'on' : ''}">${s}</li>`).join('')}</ul>
-      <p class="xs mute" style="margin:12px 0 0">A company's first run takes 10 to 40 seconds; later runs use cached filings.</p></div></div>`;
+      <p class="xs mute" style="margin:12px 0 0">The figures usually appear in 5 to 30 seconds. Text and event flags fill in afterwards while you read.</p></div></div>`;
   };
 
   V.Footer = () => `<footer class="footer">Information is drawn only from public SEC filings and is provided for general information. It is a screen based on calculated ratios and default thresholds,
@@ -67,7 +67,7 @@
           <span><span class="band" style="color:${s.label === 'Low coverage' ? 'var(--slate)' : F.bandColor(s.band)}">${e(s.label || 'Not scored')}</span>
           ${delta != null ? `<div class="delta ${delta >= 0 ? 'up' : 'dn'}">${delta >= 0 ? '+' : '−'}${Math.abs(delta)} vs Year ${i}</div>` : ''}</span></div>
         <div class="mix" aria-hidden="true">${['G', 'Y', 'R', 'GREY'].map(k => c[k] ? `<span class="${k}" style="flex:${c[k]}"></span>` : '').join('')}</div>
-        <div class="cov">${s.graded} of ${s.selected} flags graded${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey${c.NA ? `, ${c.NA} not applicable` : ''}</div>
+        <div class="cov">${s.graded} of ${s.selected} flags graded${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey${c.NA ? `, ${c.NA} not applicable` : ''}${c.PENDING ? `, ${c.PENDING} reading text` : ''}</div>
       </button>`;
     }).join('');
     const y3 = d.scores[d.years[d.years.length - 1]];

@@ -22,7 +22,9 @@
     }
     const d = S.data;
     const nText = d.flags.filter(x => x.kind === 'text').length;
-    const banner = ((d.textReader || '').startsWith('AI reader off') && nText ? `<div class="banner warn" style="margin-bottom:14px"><span>${nText} flag(s) on this screen are read from filing text. The AI reader is off on this server, so they stay Grey. Add GEMINI_API_KEY (free, from aistudio.google.com) in Vercel → Settings → Environment Variables, then redeploy.</span></div>` : '') + (S.error ? `<div class="banner err" style="margin-bottom:14px">${F.esc(S.error)}</div>` : '') +
+    const banner = (d.phase === 'fast' && S.fullState !== 'failed' ? `<div class="banner info" style="margin-bottom:14px" role="status"><span><b>Reading the 10-K, 10-Q and 8-K text.</b> The figures below are final; ${d.flags.filter(x => x.results[S.year].status === 'PENDING').length} text and event flags fill in when reading finishes (up to 2 minutes the first time, seconds after that). The score updates then.</span></div>` : '')
+      + (S.fullState === 'failed' ? `<div class="banner err" style="margin-bottom:14px"><span>Reading the filing text did not finish: ${F.esc(S.fullError || '')}. The calculated flags are complete.</span><button class="btn sm" id="retryFull">Try again</button></div>` : '')
+      + ((d.textReader || '').startsWith('AI reader off') && nText && d.phase === 'full' ? `<div class="banner warn" style="margin-bottom:14px"><span>${nText} flag(s) on this screen are read from filing text. The AI reader is off on this server, so they stay Grey. Add GEMINI_API_KEY (free, from aistudio.google.com) in Vercel → Settings → Environment Variables, then redeploy.</span></div>` : '') + (S.error ? `<div class="banner err" style="margin-bottom:14px">${F.esc(S.error)}</div>` : '') +
       (d.overridden || d.forceSub ? `<div class="banner warn" style="margin-bottom:14px"><span>Your classification is active for ${F.esc(d.ticker)}, so this screen does not use the filing's revenue split.</span><button class="btn sm" id="resetTags">Reset to the filing split</button></div>` : '') +
       (Object.keys(S.prefs.thresholds || {}).some(k => d.flags.some(x => x.id === k)) ? `<div class="banner info" style="margin-bottom:14px"><span>Custom thresholds are applied to ${d.flags.filter(x => x.custom).length} flag(s) on this screen.</span><button class="btn sm" data-tab="flags" data-preset="custom">Show them</button></div>` : '');
     const body = { overview: V.Overview, flags: V.Flags, financials: V.Financials, classification: V.Classification, quality: V.Quality }[S.tab](S);
@@ -75,7 +77,17 @@
   }
 
   /* ------------------------------------------------------------------ analysis */
-  let busy = false, quoteTimer = null;
+  let busy = false, quoteTimer = null, fullSeq = 0;
+  function loadFull(t, opts) {
+    const seq = ++fullSeq; S.fullState = 'running'; S.fullError = null;
+    API.analyzeFull(t, { ...opts, thresholds: S.prefs.thresholds }).then(d => {
+      if (seq !== fullSeq || !S.data || S.data.ticker !== d.ticker) return;
+      S.data = d; S.fullState = 'done'; refreshWatch(d); render();
+    }).catch(e => {
+      if (seq !== fullSeq) return;
+      S.fullState = 'failed'; S.fullError = e.message; render();
+    });
+  }
   async function analyze(t, opts) {
     t = (t || '').trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, '');
     if (!t || busy) return;
@@ -92,6 +104,8 @@
       else if (!d.years.includes(S.year)) S.year = d.years[d.years.length - 1];
       try { history.replaceState(null, '', '#' + d.ticker); } catch (e) {}
       refreshWatch(d);
+      S.lastOpts = { ...saved }; S.fullState = null;
+      if (d.phase === 'fast') loadFull(d.ticker, saved);
       clearInterval(quoteTimer); quoteTimer = setInterval(refreshQuote, 30000);
     } catch (e) {
       if (e.status === 401) return logout();
@@ -154,6 +168,7 @@
       case 'pwToggle': { const p = $('#aPw'); p.type = p.type === 'password' ? 'text' : 'password'; el.textContent = p.type === 'password' ? 'Show' : 'Hide'; el.setAttribute('aria-label', p.type === 'password' ? 'Show password' : 'Hide password'); return; }
       case 'exportBtn': case 'exportBtn2': { S.menu = false; const r = window.exportAuditPDF(S.data, S.year); toast(r.msg); return; }
       case 'rerun': return analyze(S.data.ticker);
+      case 'retryFull': loadFull(S.data.ticker, S.lastOpts || {}); return render();
       case 'wlAdd': {
         const i = S.prefs.watchlist.findIndex(w => w.ticker === S.data.ticker);
         if (i >= 0) { S.prefs.watchlist.splice(i, 1); toast(`Removed ${S.data.ticker} from your watchlist`); }
