@@ -16,6 +16,7 @@ import concurrent.futures as cf
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import time
@@ -57,7 +58,8 @@ EIGHTK_ITEMS = {"1.01": "Material agreement", "1.02": "Agreement terminated", "1
                 "5.02": "Officer / director change", "7.01": "Regulation FD", "8.01": "Other events", "2.02": "Earnings release"}
 STOP = set("""a an and are as at be by for from has have in into is it its of on or that the their this to with within without
 than then there these those was were will would per each any all other total net change changes ratio share shares year years
-amount amounts reported disclosed note notes data operating company""".split())
+amount amounts reported disclosed note notes data operating company item items percent percentage type types
+based basis period periods current prior used using such include includes including also flag test""".split())
 
 
 # ------------------------------------------------------------------------------------------- documents ----
@@ -161,17 +163,32 @@ def _strip_risk(text):
 
 
 def retrieve(docs, flag, spec_what, rule, k=4, budget=6000):
-    """Top passages for one flag across the window's documents (risk factors left out: hypotheticals are not events)."""
+    """Top passages for one flag across the window's documents (risk factors left out: hypotheticals are not events).
+    Words are weighted by how rare they are in this window's filings (a passage with 'occupancy' beats ten passages
+    with 'property'), and words from what the flag needs count double."""
     kws, phrases = _keywords(flag, spec_what, rule)
+    core = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", spec_what)}
+    lows = []
+    for d in docs:
+        if "lc" not in d:
+            d["lc"] = [c.lower() for c in d["chunks"]]
+        lows.extend(d["lc"])
+    n = max(1, len(lows))
+    weight = {}
+    for w in kws:
+        df = sum(1 for c in lows if w in c)
+        if df == 0:
+            continue
+        weight[w] = math.log((n + 1) / df) * (2.0 if w in core else 1.0)
     scored = []
     for d in docs:
-        for i, c in enumerate(d["chunks"]):
-            lc = c.lower()
-            hits = [w for w in kws if w in lc]
-            if len(hits) < 2 and not any(p in lc for p in phrases):
+        for i, lc in enumerate(d["lc"]):
+            hits = [w for w in weight if w in lc]
+            ph = sum(1 for p in phrases if p in lc)
+            if not hits and not ph:
                 continue
-            score = sum(1.0 + len(w) / 8 for w in hits) + 4 * sum(1 for p in phrases if p in lc) + (0.5 if re.search(r"\$\s?\d|\d[\d,]{3,}", c) else 0)
-            scored.append((score, d["id"], i, c))
+            score = sum(weight[w] for w in hits) + 6 * ph + (0.5 if re.search(r"\$\s?\d|\d[\d,]{3,}|\d+(\.\d+)?\s?%", lc) else 0)
+            scored.append((score, d["id"], i, d["chunks"][i]))
     scored.sort(key=lambda t: -t[0])
     out, used = [], 0
     for score, did, i, c in scored:
