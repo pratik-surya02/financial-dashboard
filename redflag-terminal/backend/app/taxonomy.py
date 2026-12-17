@@ -52,7 +52,8 @@ def sic_anchor(sic):
 # Ordered: most specific first. Built from the 'Typical revenue line items' column of the Sub_Industries sheet.
 RULES = [
     (r"\b(game|gaming software|in-game|interactive entertainment|console)", "S8.2"),
-    (r"\b(streaming|theatrical|studio|content licens|film|music|live entertainment|parks?,? experiences)", "S8.1"),
+    (r"\b(streaming|theatrical|studio|content licens|film|music|live entertainment)", "S8.1"),
+    (r"\b(parks?(,| and) experiences|experiences segment|theme parks?|resorts? and vacations|cruise line|^experiences( segment)?$)", "S2.6"),
     (r"\b(wireless service|wireline|fixed-line|fibre|fiber|telecom|postpaid|prepaid)", "S8.3"),
     (r"\b(video subscri|broadband|cable|satellite)", "S8.4"),
     (r"\b(broadcast|retransmission|publishing|advertising agenc|agency fees|outdoor advertising|radio|television)", "S8.5"),
@@ -118,6 +119,9 @@ def tag_line(label: str, anchor):
     # Device makers' "Services" (App Store, subscriptions, cloud) are digital/software revenue.
     if anchor == "S1.3" and re.search(r"\bservices?\b", text):
         return "S1.1"
+    # Media companies' subscription and affiliate fees (streaming, cable networks) are media revenue, not software.
+    if (anchor or "").startswith("S8.") and re.search(r"\b(subscription|affiliate fees?|advertising|theatrical|content|tv/svod|home entertainment|licens|^entertainment)", text):
+        return "S8.4" if re.search(r"affiliate fees?|cable|linear", text) and anchor == "S8.4" else "S8.1"
     for pat, sub in RULES:
         if re.search(pat, text):
             if sub == "INS":

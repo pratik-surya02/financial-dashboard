@@ -288,6 +288,10 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
             facts = sec.merge_facts(facts, sec.companyfacts(succ_cik))
         except Exception:
             pass
+    try:  # companyfacts can lag the newest 10-Q / 10-K: read those filings' own XBRL instances (Agent Pack, Agent 1)
+        instances_added = sec.add_recent_instances(facts, cik, sub)
+    except Exception:
+        instances_added = []
     anchor = sic_anchor(sub.get("sic"))
     # Rule 3.1a: a company that reports as an investment company (net asset value, net investment income, a Schedule of
     # Investments) is S6.6 Business Development Companies & Credit Funds, 100%.
@@ -538,6 +542,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         "status": "Final" if mode == "full" and not any(r["status"] == "PENDING" for f in flags_out for r in f["results"].values()) else "Provisional",
         "dataConfidence": _confidence_counts(flags_out),
         "registrantNote": registrant_note,
+        "instancesAdded": instances_added,
         "textReader": ai_status,
         "textInputs": c9_status,
         "alerts": [{"input": k[0], "year": k[1], "text": v} for k, v in R.alerts.items() if k[1] in years],
@@ -601,6 +606,7 @@ def accuracy_check(ticker: str, mode: str = "fast"):
             return {"ticker": t, "error": e.detail}
     try:
         cf = sec.companyfacts(d["cik"])
+        sec.add_recent_instances(cf, d["cik"], sec.submissions(d["cik"]))
     except Exception as e:
         return {"ticker": t, "error": f"companyfacts: {type(e).__name__}"}
     out = accuracy.check_payload(d, cf)

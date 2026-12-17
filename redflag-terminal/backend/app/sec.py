@@ -186,3 +186,86 @@ def xbrl_instance(cik: str, acc: str, primary_doc: str) -> bytes | None:
         except Exception:
             continue
     return None
+
+
+def _instance_facts(xml_bytes, form, filed, accn):
+    """Every consolidated (no-dimension) us-gaap / dei fact in a filing's own XBRL instance, in companyfacts shape
+    (Agent Pack, Agent 1 step 4: do not rely only on companyfacts)."""
+    import xml.etree.ElementTree as ET  # noqa: PLC0415
+    root = ET.fromstring(xml_bytes)
+    loc = lambda t: t.split("}")[-1]  # noqa: E731
+    ctx, units = {}, {}
+    for c in root.iter():
+        t = loc(c.tag)
+        if t == "context":
+            start = end = None
+            dims = False
+            for el in c.iter():
+                lt = loc(el.tag)
+                if lt in ("explicitMember", "typedMember"):
+                    dims = True
+                elif lt == "startDate":
+                    start = el.text.strip()
+                elif lt in ("endDate", "instant"):
+                    end = el.text.strip()
+            if not dims and end:
+                ctx[c.get("id")] = (start, end)
+        elif t == "unit":
+            ms = [(m.text or "").strip().split(":")[-1].upper() for m in c.iter() if loc(m.tag) == "measure"]
+            if ms == ["USD"]:
+                units[c.get("id")] = "USD"
+            elif ms == ["SHARES"]:
+                units[c.get("id")] = "shares"
+            elif ms == ["USD", "SHARES"]:
+                units[c.get("id")] = "USD/shares"
+            elif ms == ["PURE"]:
+                units[c.get("id")] = "pure"
+    out = {}
+    for el in root:
+        uri = el.tag.split("}")[0] if "}" in el.tag else ""
+        ns = "us-gaap" if "us-gaap" in uri else ("dei" if "/dei/" in uri else ("ifrs-full" if "ifrs" in uri else None))
+        if not ns or el.get("contextRef") not in ctx or el.get("unitRef") not in units:
+            continue
+        try:
+            val = float(el.text)
+        except (TypeError, ValueError):
+            continue
+        start, end = ctx[el.get("contextRef")]
+        row = {"end": end, "val": val, "form": form, "filed": filed, "accn": accn}
+        if start:
+            row["start"] = start
+        out.setdefault(ns, {}).setdefault(loc(el.tag), {"units": {}})["units"].setdefault(units[el.get("unitRef")], []).append(row)
+    return out
+
+
+def add_recent_instances(facts, cik, sub, max_filings=3):
+    """Rule 4.1 / 4.2: the anchor is the latest filed 10-Q or 10-K. When SEC's companyfacts has not yet picked up the
+    newest filings, read those filings' own XBRL instances and add their facts (the newest filing wins on overlap)."""
+    us = (facts.get("facts") or {}).get("us-gaap") or {}
+    latest = ""
+    for tag in ("NetIncomeLoss", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Assets", "ProfitLoss"):
+        for unit in (us.get(tag) or {}).get("units", {}).values():
+            for e in unit:
+                if str(e.get("form", "")).startswith(("10-Q", "10-K")) and e["end"] > latest:
+                    latest = e["end"]
+    rec = (sub.get("filings") or {}).get("recent") or {}
+    rows = [{k: rec[k][i] for k in ("form", "reportDate", "filingDate", "accessionNumber", "primaryDocument") if k in rec}
+            for i in range(len(rec.get("form", [])))]
+    newer = [r for r in rows if r.get("form") in ("10-Q", "10-K", "10-Q/A", "10-K/A") and (r.get("reportDate") or "") > latest]
+    newer.sort(key=lambda r: r.get("filingDate") or "")
+    added = []
+    for r in newer[-max_filings:]:
+        try:
+            inst = xbrl_instance(cik, r["accessionNumber"], r["primaryDocument"])
+            if not inst:
+                continue
+            got = _instance_facts(inst, r["form"], r["filingDate"], r["accessionNumber"])
+        except Exception:
+            continue
+        for ns, tags in got.items():
+            dest = facts.setdefault("facts", {}).setdefault(ns, {})
+            for tag, node in tags.items():
+                for unit, ents in node["units"].items():
+                    dest.setdefault(tag, {"units": {}})["units"].setdefault(unit, []).extend(ents)
+        added.append(f"{r['form']} for {r['reportDate']} (filed {r['filingDate']})")
+    return added
