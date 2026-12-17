@@ -1109,9 +1109,31 @@ class Resolver:
                 ok("rev", y, diff <= 0.005, f"Revenue {rev:,.0f} vs line items {self.lines_total:,.0f} ({diff:.2%})", "Revenue = sum of line items (±0.5%)")
             ebit, nonop, pretax, intexp = g("ebit", y), g("nonop", y), g("pretax", y), g("intexp", y)
             if None not in (ebit, nonop, pretax) and pretax:
-                a = abs(ebit + nonop - pretax) / abs(pretax)
-                b = abs(ebit - (intexp or 0) + nonop - pretax) / abs(pretax) if intexp is not None else a
-                ok("ebit", y, min(a, b) <= 0.01, f"Operating income {ebit:,.0f} + non-operating {nonop:,.0f} vs pre-tax {pretax:,.0f} ({min(a, b):.2%})",
+                ii, gi, eq_ = g("intinc", y) or 0, g("invGains", y) or 0, g("eqMethodInc", y) or 0
+
+                def tie(e):
+                    # non-operating may or may not include interest, investment gains and equity-method income
+                    ie = intexp or 0
+                    cands = [e + nonop, e - ie + nonop, e - ie + ii + nonop, e - ie + ii + gi + eq_ + nonop, e - ie + ii + eq_ + nonop]
+                    return min(abs(c - pretax) for c in cands) / abs(pretax)
+                d0 = tie(ebit)
+                note = ""
+                if d0 > 0.01 and not self.get("ebit", y).derived:
+                    # Rule 5.11: re-read once. A tagged 'operating income' that does not tie to pre-tax income is usually a
+                    # segment total (e.g. companies with no operating-income line on the face): use the Appendix B
+                    # single definition (pre-tax + interest expense − interest income − investment gains − equity-method).
+                    try:
+                        out = INPUTS["ebit"].fallback(self, y)
+                    except Missing:
+                        out = None
+                    alt = Value(out[0], "Derived", True, out[1], "", "", self.end_of.get(y, ""),
+                                "Derived: " + INPUTS["ebit"].fallback_text + " — re-read (rule 5.11): the tagged operating income "
+                                "did not tie to pre-tax income") if out else None
+                    if alt is not None and tie(alt.val) <= 0.01:
+                        self._cache[("v", "ebit", y)] = alt
+                        note = f" — re-read: tagged {ebit:,.0f} replaced by the Appendix B definition {alt.val:,.0f} (Derived)"
+                        ebit, d0 = alt.val, tie(alt.val)
+                ok("ebit", y, d0 <= 0.01, f"Operating income {ebit:,.0f} + non-operating {nonop:,.0f} vs pre-tax {pretax:,.0f} ({d0:.2%}){note}",
                    "Operating income + non-operating = pre-tax income (±1%)")
             ni, tax = g("ni", y), g("tax", y)
             if None not in (ni, pretax, tax) and ni:
