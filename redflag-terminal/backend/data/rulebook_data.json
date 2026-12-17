@@ -354,453 +354,729 @@
  "tagMap": [
   {
    "input": "Revenues",
-   "tags": "Revenues; RevenueFromContractWithCustomerExcludingAssessedTax; RevenueFromContractWithCustomerIncludingAssessedTax; SalesRevenueNet; RegulatedAndUnregulatedOperatingRevenue",
+   "tags": [
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "SalesRevenueNet",
+    "RegulatedAndUnregulatedOperatingRevenue"
+   ],
    "derive": "Sum of revenue lines on the income statement",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "Revenues; RevenueFromContractWithCustomerExcludingAssessedTax; RevenueFromContractWithCustomerIncludingAssessedTax; SalesRevenueNet; RegulatedAndUnregulatedOperatingRevenue"
   },
   {
    "input": "Cost of revenue",
-   "tags": "CostOfRevenue; CostOfGoodsAndServicesSold; CostOfGoodsSold; CostOfServices; CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
+   "tags": [
+    "CostOfRevenue",
+    "CostOfGoodsAndServicesSold",
+    "CostOfGoodsSold",
+    "CostOfServices",
+    "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"
+   ],
    "derive": "Rule 5.13 (derived cost base)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "CostOfRevenue; CostOfGoodsAndServicesSold; CostOfGoodsSold; CostOfServices; CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"
   },
   {
    "input": "Gross profit",
-   "tags": "GrossProfit",
+   "tags": [
+    "GrossProfit"
+   ],
    "derive": "Revenues − Cost of revenue (rules 5.3, 5.13)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "GrossProfit"
   },
   {
    "input": "Selling and marketing expense",
-   "tags": "SellingAndMarketingExpense; MarketingExpense; MarketingAndAdvertisingExpense; SellingExpense",
+   "tags": [
+    "SellingAndMarketingExpense",
+    "MarketingExpense",
+    "MarketingAndAdvertisingExpense",
+    "SellingExpense"
+   ],
    "derive": "SG&A as a combined line (rule 5.4)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "SellingAndMarketingExpense; MarketingExpense; MarketingAndAdvertisingExpense; SellingExpense"
   },
   {
    "input": "SG&A",
-   "tags": "SellingGeneralAndAdministrativeExpense",
+   "tags": [
+    "SellingGeneralAndAdministrativeExpense"
+   ],
    "derive": "Selling and marketing + General and administrative [GeneralAndAdministrativeExpense]; G&A alone if no selling line (rule 5.13)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "SellingGeneralAndAdministrativeExpense"
   },
   {
    "input": "Research and development expense",
-   "tags": "ResearchAndDevelopmentExpense; ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
+   "tags": [
+    "ResearchAndDevelopmentExpense",
+    "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"
+   ],
    "derive": "The companyʼs technology, product development or ‘technology and infrastructureʼ line (company tag); Not applicable if none",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "ResearchAndDevelopmentExpense; ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"
   },
   {
    "input": "Operating income",
-   "tags": "OperatingIncomeLoss",
+   "tags": [
+    "OperatingIncomeLoss"
+   ],
    "derive": "One definition only: Pre-tax income + Interest expense − Interest income [InvestmentIncomeInterest] − Gains (losses) on investments and equity securities − Equity-method income. Impairments, restructuring, litigation and every other charge stay in operating income, even if the company books them in an “other deductionsˮ line. Label Derived.",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "OperatingIncomeLoss"
   },
   {
    "input": "Non-operating income (expense)",
-   "tags": "NonoperatingIncomeExpense",
+   "tags": [
+    "NonoperatingIncomeExpense"
+   ],
    "derive": "Pre-tax income − Operating income (using the Operating income row above). Do not use a company “other deductionsˮ line that contains impairments or restructuring.",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "NonoperatingIncomeExpense"
   },
   {
    "input": "Pre-tax income",
-   "tags": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest; IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+   "tags": [
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"
+   ],
    "derive": "Net income + Income tax expense",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest; IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"
   },
   {
    "input": "Income tax expense",
-   "tags": "IncomeTaxExpenseBenefit",
+   "tags": [
+    "IncomeTaxExpenseBenefit"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "IncomeTaxExpenseBenefit"
   },
   {
    "input": "Net income",
-   "tags": "NetIncomeLoss; ProfitLoss; IncomeLossFromContinuingOperations",
+   "tags": [
+    "NetIncomeLoss",
+    "ProfitLoss",
+    "IncomeLossFromContinuingOperations"
+   ],
    "derive": "If the company does not report a continuing-operations figure for every period needed, use the total for all periods (rule 5.5)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "NetIncomeLoss; ProfitLoss; IncomeLossFromContinuingOperations"
   },
   {
    "input": "Interest expense",
-   "tags": "InterestExpense; InterestExpenseNonoperating; InterestExpenseDebt; InterestAndDebtExpense; InterestExpenseNet",
+   "tags": [
+    "InterestExpense",
+    "InterestExpenseNonoperating",
+    "InterestExpenseDebt",
+    "InterestAndDebtExpense",
+    "InterestExpenseNet"
+   ],
    "derive": "Cash paid for interest [InterestPaidNet] (rule 5.14); 0 if no debt",
-   "readBeforeZero": "Debt note"
+   "readBeforeZero": "Debt note",
+   "tagsText": "InterestExpense; InterestExpenseNonoperating; InterestExpenseDebt; InterestAndDebtExpense; InterestExpenseNet"
   },
   {
    "input": "Depreciation",
-   "tags": "Depreciation; DepreciationDepletionAndAmortization; DepreciationAndAmortization; DepreciationAmortizationAndAccretionNet; CostDepreciationAmortizationAndDepletion",
+   "tags": [
+    "Depreciation",
+    "DepreciationDepletionAndAmortization",
+    "DepreciationAndAmortization",
+    "DepreciationAmortizationAndAccretionNet",
+    "CostDepreciationAmortizationAndDepletion"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "Depreciation; DepreciationDepletionAndAmortization; DepreciationAndAmortization; DepreciationAmortizationAndAccretionNet; CostDepreciationAmortizationAndDepletion"
   },
   {
    "input": "Share-based compensation",
-   "tags": "ShareBasedCompensation; AllocatedShareBasedCompensationExpense",
+   "tags": [
+    "ShareBasedCompensation",
+    "AllocatedShareBasedCompensationExpense"
+   ],
    "derive": "",
-   "readBeforeZero": "Stock compensation note"
+   "readBeforeZero": "Stock compensation note",
+   "tagsText": "ShareBasedCompensation; AllocatedShareBasedCompensationExpense"
   },
   {
    "input": "Net cash from operating activities",
-   "tags": "NetCashProvidedByUsedInOperatingActivities; NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+   "tags": [
+    "NetCashProvidedByUsedInOperatingActivities",
+    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"
+   ],
    "derive": "If the company does not report a continuing-operations figure for every period needed, use the total for all periods (rule 5.5)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "NetCashProvidedByUsedInOperatingActivities; NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"
   },
   {
    "input": "Capital expenditure (gross)",
-   "tags": "PaymentsToAcquirePropertyPlantAndEquipment; PaymentsToAcquireProductiveAssets; PaymentsForCapitalImprovements; PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets",
+   "tags": [
+    "PaymentsToAcquirePropertyPlantAndEquipment",
+    "PaymentsToAcquireProductiveAssets",
+    "PaymentsForCapitalImprovements",
+    "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "PaymentsToAcquirePropertyPlantAndEquipment; PaymentsToAcquireProductiveAssets; PaymentsForCapitalImprovements; PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets"
   },
   {
    "input": "Payments to acquire intangible assets",
-   "tags": "PaymentsToAcquireIntangibleAssets",
+   "tags": [
+    "PaymentsToAcquireIntangibleAssets"
+   ],
    "derive": "",
-   "readBeforeZero": "Cash flow statement"
+   "readBeforeZero": "Cash flow statement",
+   "tagsText": "PaymentsToAcquireIntangibleAssets"
   },
   {
    "input": "Changes in operating assets and liabilities",
-   "tags": "IncreaseDecreaseInOperatingCapital",
+   "tags": [
+    "IncreaseDecreaseInOperatingCapital"
+   ],
    "derive": "Sum of every IncreaseDecreaseIn… line on the cash flow statement with rule 5.16 signs",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "IncreaseDecreaseInOperatingCapital"
   },
   {
    "input": "Increase in contract liabilities",
-   "tags": "IncreaseDecreaseInContractWithCustomerLiability; IncreaseDecreaseInDeferredRevenue",
+   "tags": [
+    "IncreaseDecreaseInContractWithCustomerLiability",
+    "IncreaseDecreaseInDeferredRevenue"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "IncreaseDecreaseInContractWithCustomerLiability; IncreaseDecreaseInDeferredRevenue"
   },
   {
    "input": "Buybacks",
-   "tags": "PaymentsForRepurchaseOfCommonStock",
+   "tags": [
+    "PaymentsForRepurchaseOfCommonStock"
+   ],
    "derive": "",
-   "readBeforeZero": "Equity note"
+   "readBeforeZero": "Equity note",
+   "tagsText": "PaymentsForRepurchaseOfCommonStock"
   },
   {
    "input": "Dividends paid",
-   "tags": "PaymentsOfDividends; PaymentsOfDividendsCommonStock; PaymentsOfOrdinaryDividends",
+   "tags": [
+    "PaymentsOfDividends",
+    "PaymentsOfDividendsCommonStock",
+    "PaymentsOfOrdinaryDividends"
+   ],
    "derive": "",
-   "readBeforeZero": "Equity note"
+   "readBeforeZero": "Equity note",
+   "tagsText": "PaymentsOfDividends; PaymentsOfDividendsCommonStock; PaymentsOfOrdinaryDividends"
   },
   {
    "input": "Acquired in-process R&D expense",
-   "tags": "ResearchAndDevelopmentInProcess; ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff",
+   "tags": [
+    "ResearchAndDevelopmentInProcess",
+    "ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff"
+   ],
    "derive": "The income statement line for acquired in-process R&D (company tag)",
-   "readBeforeZero": "Income statement; R&D or acquisitions note"
+   "readBeforeZero": "Income statement; R&D or acquisitions note",
+   "tagsText": "ResearchAndDevelopmentInProcess; ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff"
   },
   {
    "input": "Acquisitions",
-   "tags": "PaymentsToAcquireBusinessesNetOfCashAcquired; PaymentsToAcquireBusinessesGross",
+   "tags": [
+    "PaymentsToAcquireBusinessesNetOfCashAcquired",
+    "PaymentsToAcquireBusinessesGross"
+   ],
    "derive": "Company tag for a combined line such as ‘acquisitions, net of cash acquired, and purchases of intangible and other assetsʼ (rule 5.4)",
-   "readBeforeZero": "Business combinations note"
+   "readBeforeZero": "Business combinations note",
+   "tagsText": "PaymentsToAcquireBusinessesNetOfCashAcquired; PaymentsToAcquireBusinessesGross"
   },
   {
    "input": "Accounts receivable, net",
-   "tags": "AccountsReceivableNetCurrent; ReceivablesNetCurrent; AccountsAndOtherReceivablesNetCurrent",
+   "tags": [
+    "AccountsReceivableNetCurrent",
+    "ReceivablesNetCurrent",
+    "AccountsAndOtherReceivablesNetCurrent"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "AccountsReceivableNetCurrent; ReceivablesNetCurrent; AccountsAndOtherReceivablesNetCurrent"
   },
   {
    "input": "Allowance for credit losses",
-   "tags": "AllowanceForDoubtfulAccountsReceivableCurrent; AccountsReceivableAllowanceForCreditLossCurrent; AccountsReceivableAllowanceForCreditLoss",
+   "tags": [
+    "AllowanceForDoubtfulAccountsReceivableCurrent",
+    "AccountsReceivableAllowanceForCreditLossCurrent",
+    "AccountsReceivableAllowanceForCreditLoss"
+   ],
    "derive": "The ‘net of allowance of $Xʼ wording on the balance sheet",
-   "readBeforeZero": "Balance sheet face, receivables note"
+   "readBeforeZero": "Balance sheet face, receivables note",
+   "tagsText": "AllowanceForDoubtfulAccountsReceivableCurrent; AccountsReceivableAllowanceForCreditLossCurrent; AccountsReceivableAllowanceForCreditLoss"
   },
   {
    "input": "Contract assets",
-   "tags": "ContractWithCustomerAssetNetCurrent; ContractWithCustomerAssetNet; UnbilledReceivablesCurrent",
+   "tags": [
+    "ContractWithCustomerAssetNetCurrent",
+    "ContractWithCustomerAssetNet",
+    "UnbilledReceivablesCurrent"
+   ],
    "derive": "",
-   "readBeforeZero": "Revenue note"
+   "readBeforeZero": "Revenue note",
+   "tagsText": "ContractWithCustomerAssetNetCurrent; ContractWithCustomerAssetNet; UnbilledReceivablesCurrent"
   },
   {
    "input": "Contract liabilities",
-   "tags": "ContractWithCustomerLiability; ContractWithCustomerLiabilityCurrent + ContractWithCustomerLiabilityNoncurrent; DeferredRevenueCurrent + DeferredRevenueNoncurrent",
+   "tags": [
+    "ContractWithCustomerLiability"
+   ],
    "derive": "",
-   "readBeforeZero": "Revenue note"
+   "readBeforeZero": "Revenue note",
+   "tagsText": "ContractWithCustomerLiability; ContractWithCustomerLiabilityCurrent + ContractWithCustomerLiabilityNoncurrent; DeferredRevenueCurrent + DeferredRevenueNoncurrent"
   },
   {
    "input": "Remaining performance obligations",
-   "tags": "RevenueRemainingPerformanceObligation",
+   "tags": [
+    "RevenueRemainingPerformanceObligation"
+   ],
    "derive": "",
-   "readBeforeZero": "Revenue note"
+   "readBeforeZero": "Revenue note",
+   "tagsText": "RevenueRemainingPerformanceObligation"
   },
   {
    "input": "Inventory, net",
-   "tags": "InventoryNet; InventoryRawMaterialsAndSupplies; PublicUtilitiesInventory; InventoryFinishedGoodsNetOfReserves",
+   "tags": [
+    "InventoryNet",
+    "InventoryRawMaterialsAndSupplies",
+    "PublicUtilitiesInventory",
+    "InventoryFinishedGoodsNetOfReserves"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "InventoryNet; InventoryRawMaterialsAndSupplies; PublicUtilitiesInventory; InventoryFinishedGoodsNetOfReserves"
   },
   {
    "input": "Other assets",
-   "tags": "OtherAssetsCurrent; PrepaidExpenseAndOtherAssetsCurrent; OtherAssetsNoncurrent; OtherAssets",
+   "tags": [
+    "OtherAssetsCurrent",
+    "PrepaidExpenseAndOtherAssetsCurrent",
+    "OtherAssetsNoncurrent",
+    "OtherAssets"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "OtherAssetsCurrent; PrepaidExpenseAndOtherAssetsCurrent; OtherAssetsNoncurrent; OtherAssets"
   },
   {
    "input": "Total assets",
-   "tags": "Assets",
+   "tags": [
+    "Assets"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "Assets"
   },
   {
    "input": "Current assets / current liabilities",
-   "tags": "AssetsCurrent; LiabilitiesCurrent",
+   "tags": [
+    "AssetsCurrent",
+    "LiabilitiesCurrent"
+   ],
    "derive": "Not split by Financials and most REITs (rule 5.21)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "AssetsCurrent; LiabilitiesCurrent"
   },
   {
    "input": "Total liabilities",
-   "tags": "Liabilities",
+   "tags": [
+    "Liabilities"
+   ],
    "derive": "Total assets − Total equity including non-controlling interests",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "Liabilities"
   },
   {
    "input": "Stockholdersʼ equity",
-   "tags": "StockholdersEquity; StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+   "tags": [
+    "StockholdersEquity",
+    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "StockholdersEquity; StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
   },
   {
    "input": "Retained earnings",
-   "tags": "RetainedEarningsAccumulatedDeficit",
+   "tags": [
+    "RetainedEarningsAccumulatedDeficit"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "RetainedEarningsAccumulatedDeficit"
   },
   {
    "input": "Cash and cash equivalents",
-   "tags": "CashAndCashEquivalentsAtCarryingValue; CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+   "tags": [
+    "CashAndCashEquivalentsAtCarryingValue",
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "CashAndCashEquivalentsAtCarryingValue; CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
   },
   {
    "input": "Short-term investments",
-   "tags": "ShortTermInvestments; MarketableSecuritiesCurrent; AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+   "tags": [
+    "ShortTermInvestments",
+    "MarketableSecuritiesCurrent",
+    "AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+   ],
    "derive": "0 if not reported (rule 5.7)",
-   "readBeforeZero": "Debt note"
+   "readBeforeZero": "Debt note",
+   "tagsText": "ShortTermInvestments; MarketableSecuritiesCurrent; AvailableForSaleSecuritiesDebtSecuritiesCurrent"
   },
   {
    "input": "Debt maturing within 24 months",
-   "tags": "LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths + LongTermDebtMaturitiesRepaymentsOfPrincipalInYearTwo",
+   "tags": [],
    "derive": "10-K only (rule 4.11); 0 if no debt",
-   "readBeforeZero": "Debt note"
+   "readBeforeZero": "Debt note",
+   "tagsText": "LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths + LongTermDebtMaturitiesRepaymentsOfPrincipalInYearTwo"
   },
   {
    "input": "Undrawn committed credit facilities",
-   "tags": "LineOfCreditFacilityRemainingBorrowingCapacity",
+   "tags": [
+    "LineOfCreditFacilityRemainingBorrowingCapacity"
+   ],
    "derive": "Maximum capacity − amount drawn",
-   "readBeforeZero": "Debt or liquidity note"
+   "readBeforeZero": "Debt or liquidity note",
+   "tagsText": "LineOfCreditFacilityRemainingBorrowingCapacity"
   },
   {
    "input": "PP&E, net",
-   "tags": "PropertyPlantAndEquipmentNet; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentNet",
+   "tags": [
+    "PropertyPlantAndEquipmentNet",
+    "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
+    "PublicUtilitiesPropertyPlantAndEquipmentNet"
+   ],
    "derive": "",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "PropertyPlantAndEquipmentNet; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentNet"
   },
   {
    "input": "PP&E, gross",
-   "tags": "PropertyPlantAndEquipmentGross; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentPlantInService",
+   "tags": [
+    "PropertyPlantAndEquipmentGross",
+    "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization",
+    "PublicUtilitiesPropertyPlantAndEquipmentPlantInService"
+   ],
    "derive": "PP&E, net + accumulated depreciation [AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAccumulatedDepreciationAndAmortization]; often 10-K only (rule 4.11)",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "PropertyPlantAndEquipmentGross; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentPlantInService"
   },
   {
    "input": "Construction in progress",
-   "tags": "ConstructionInProgressGross; PublicUtilitiesPropertyPlantAndEquipmentConstructionWorkInProgress",
+   "tags": [
+    "ConstructionInProgressGross",
+    "PublicUtilitiesPropertyPlantAndEquipmentConstructionWorkInProgress"
+   ],
    "derive": "",
-   "readBeforeZero": "PP&E note"
+   "readBeforeZero": "PP&E note",
+   "tagsText": "ConstructionInProgressGross; PublicUtilitiesPropertyPlantAndEquipmentConstructionWorkInProgress"
   },
   {
    "input": "Goodwill / intangible assets",
-   "tags": "Goodwill; IntangibleAssetsNetExcludingGoodwill; FiniteLivedIntangibleAssetsNet",
+   "tags": [
+    "Goodwill",
+    "IntangibleAssetsNetExcludingGoodwill",
+    "FiniteLivedIntangibleAssetsNet"
+   ],
    "derive": "0 if not reported (rule 5.7)",
-   "readBeforeZero": "Balance sheet"
+   "readBeforeZero": "Balance sheet",
+   "tagsText": "Goodwill; IntangibleAssetsNetExcludingGoodwill; FiniteLivedIntangibleAssetsNet"
   },
   {
    "input": "Goodwill impairment",
-   "tags": "GoodwillImpairmentLoss",
+   "tags": [
+    "GoodwillImpairmentLoss"
+   ],
    "derive": "",
-   "readBeforeZero": "Goodwill note"
+   "readBeforeZero": "Goodwill note",
+   "tagsText": "GoodwillImpairmentLoss"
   },
   {
    "input": "Restructuring and special charges",
-   "tags": "RestructuringCharges; RestructuringCosts; RestructuringAndRelatedCostIncurredCost; AssetImpairmentCharges; ImpairmentOfLongLivedAssetsHeldForUse",
+   "tags": [
+    "RestructuringCharges",
+    "RestructuringCosts",
+    "RestructuringAndRelatedCostIncurredCost",
+    "AssetImpairmentCharges",
+    "ImpairmentOfLongLivedAssetsHeldForUse"
+   ],
    "derive": "Amounts stated in text for severance or special charges (rule 5.9)",
-   "readBeforeZero": "Restructuring note; MD&A; income statement"
+   "readBeforeZero": "Restructuring note; MD&A; income statement",
+   "tagsText": "RestructuringCharges; RestructuringCosts; RestructuringAndRelatedCostIncurredCost; AssetImpairmentCharges; ImpairmentOfLongLivedAssetsHeldForUse"
   },
   {
    "input": "Gains (losses) on investments",
-   "tags": "GainLossOnInvestments; EquitySecuritiesFvNiGainLoss; DebtAndEquitySecuritiesGainLoss; MarketableSecuritiesRealizedGainLoss; GainLossOnSaleOfInvestments",
+   "tags": [
+    "GainLossOnInvestments",
+    "EquitySecuritiesFvNiGainLoss",
+    "DebtAndEquitySecuritiesGainLoss",
+    "MarketableSecuritiesRealizedGainLoss",
+    "GainLossOnSaleOfInvestments"
+   ],
    "derive": "Amount stated in the other income note (rule 5.9)",
-   "readBeforeZero": "Other income (expense) note"
+   "readBeforeZero": "Other income (expense) note",
+   "tagsText": "GainLossOnInvestments; EquitySecuritiesFvNiGainLoss; DebtAndEquitySecuritiesGainLoss; MarketableSecuritiesRealizedGainLoss; GainLossOnSaleOfInvestments"
   },
   {
    "input": "Foreign currency gains (losses)",
-   "tags": "ForeignCurrencyTransactionGainLossBeforeTax; ForeignCurrencyTransactionGainLossRealized",
+   "tags": [
+    "ForeignCurrencyTransactionGainLossBeforeTax",
+    "ForeignCurrencyTransactionGainLossRealized"
+   ],
    "derive": "Amount stated in the other income note",
-   "readBeforeZero": "Other income (expense) note"
+   "readBeforeZero": "Other income (expense) note",
+   "tagsText": "ForeignCurrencyTransactionGainLossBeforeTax; ForeignCurrencyTransactionGainLossRealized"
   },
   {
    "input": "Interest income (on cash and investments)",
-   "tags": "InvestmentIncomeInterest; InvestmentIncomeInterestAndDividend; InterestAndOtherIncome",
+   "tags": [
+    "InvestmentIncomeInterest",
+    "InvestmentIncomeInterestAndDividend",
+    "InterestAndOtherIncome"
+   ],
    "derive": "The amount stated as interest income (or interest and dividends income) in the other income (expense) note (rule 5.9)",
-   "readBeforeZero": "Other income (expense) note"
+   "readBeforeZero": "Other income (expense) note",
+   "tagsText": "InvestmentIncomeInterest; InvestmentIncomeInterestAndDividend; InterestAndOtherIncome"
   },
   {
    "input": "Equity-method income",
-   "tags": "IncomeLossFromEquityMethodInvestments",
+   "tags": [
+    "IncomeLossFromEquityMethodInvestments"
+   ],
    "derive": "The amount stated for equity-method investees in the other income (expense) note or the equity investments note (rule 5.9)",
-   "readBeforeZero": "Equity investments note; other income (expense) note"
+   "readBeforeZero": "Equity investments note; other income (expense) note",
+   "tagsText": "IncomeLossFromEquityMethodInvestments"
   },
   {
    "input": "Operating lease cost",
-   "tags": "OperatingLeaseCost; LeaseCost; OperatingLeaseExpense",
+   "tags": [
+    "OperatingLeaseCost",
+    "LeaseCost",
+    "OperatingLeaseExpense"
+   ],
    "derive": "10-K only (rule 4.11)",
-   "readBeforeZero": "Leases note"
+   "readBeforeZero": "Leases note",
+   "tagsText": "OperatingLeaseCost; LeaseCost; OperatingLeaseExpense"
   },
   {
    "input": "Operating lease liabilities",
-   "tags": "OperatingLeaseLiability; OperatingLeaseLiabilityCurrent + OperatingLeaseLiabilityNoncurrent",
+   "tags": [
+    "OperatingLeaseLiability"
+   ],
    "derive": "",
-   "readBeforeZero": "Leases note"
+   "readBeforeZero": "Leases note",
+   "tagsText": "OperatingLeaseLiability; OperatingLeaseLiabilityCurrent + OperatingLeaseLiabilityNoncurrent"
   },
   {
    "input": "Pension funded status",
-   "tags": "DefinedBenefitPlanFundedStatusOfPlan",
+   "tags": [
+    "DefinedBenefitPlanFundedStatusOfPlan"
+   ],
    "derive": "Plan assets [DefinedBenefitPlanFairValueOfPlanAssets] − benefit obligation [DefinedBenefitPlanBenefitObligation]; 10-K only",
-   "readBeforeZero": "Pension note"
+   "readBeforeZero": "Pension note",
+   "tagsText": "DefinedBenefitPlanFundedStatusOfPlan"
   },
   {
    "input": "Litigation accrual / possible loss",
-   "tags": "LossContingencyAccrualAtCarryingValue; LossContingencyEstimateOfPossibleLoss",
+   "tags": [
+    "LossContingencyAccrualAtCarryingValue",
+    "LossContingencyEstimateOfPossibleLoss"
+   ],
    "derive": "Amounts stated in the legal matters note, including settlements",
-   "readBeforeZero": "Commitments and contingencies note"
+   "readBeforeZero": "Commitments and contingencies note",
+   "tagsText": "LossContingencyAccrualAtCarryingValue; LossContingencyEstimateOfPossibleLoss"
   },
   {
    "input": "Guarantees (maximum exposure)",
-   "tags": "GuaranteeObligationsMaximumExposure",
+   "tags": [
+    "GuaranteeObligationsMaximumExposure"
+   ],
    "derive": "",
-   "readBeforeZero": "Guarantees or commitments note"
+   "readBeforeZero": "Guarantees or commitments note",
+   "tagsText": "GuaranteeObligationsMaximumExposure"
   },
   {
    "input": "Valuation allowance change",
-   "tags": "ValuationAllowanceDeferredTaxAssetChangeAmount",
+   "tags": [
+    "ValuationAllowanceDeferredTaxAssetChangeAmount"
+   ],
    "derive": "Change in DeferredTaxAssetsValuationAllowance; 10-K only",
-   "readBeforeZero": "Income taxes note"
+   "readBeforeZero": "Income taxes note",
+   "tagsText": "ValuationAllowanceDeferredTaxAssetChangeAmount"
   },
   {
    "input": "Contingent consideration change",
-   "tags": "BusinessCombinationContingentConsiderationArrangementsChangeInAmountOfContingentConsiderationLiability1",
+   "tags": [
+    "BusinessCombinationContingentConsiderationArrangementsChangeInAmountOfContingentConsiderationLiability1"
+   ],
    "derive": "",
-   "readBeforeZero": "Fair value note; business combinations note"
+   "readBeforeZero": "Fair value note; business combinations note",
+   "tagsText": "BusinessCombinationContingentConsiderationArrangementsChangeInAmountOfContingentConsiderationLiability1"
   },
   {
    "input": "Related-party payments",
-   "tags": "RelatedPartyTransactionExpensesFromTransactionsWithRelatedParty; RelatedPartyTransactionAmountsOfTransaction",
+   "tags": [
+    "RelatedPartyTransactionExpensesFromTransactionsWithRelatedParty",
+    "RelatedPartyTransactionAmountsOfTransaction"
+   ],
    "derive": "",
-   "readBeforeZero": "Related-party note"
+   "readBeforeZero": "Related-party note",
+   "tagsText": "RelatedPartyTransactionExpensesFromTransactionsWithRelatedParty; RelatedPartyTransactionAmountsOfTransaction"
   },
   {
    "input": "Diluted weighted-average shares",
-   "tags": "WeightedAverageNumberOfDilutedSharesOutstanding",
+   "tags": [
+    "WeightedAverageNumberOfDilutedSharesOutstanding"
+   ],
    "derive": "Rule 4.10 for quarter-ends",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "WeightedAverageNumberOfDilutedSharesOutstanding"
   },
   {
    "input": "Comparable sales growth",
-   "tags": "(text, MD&A)",
+   "tags": [],
    "derive": "Not reported: see Flag Library column R",
-   "readBeforeZero": "MD&A"
+   "readBeforeZero": "MD&A",
+   "tagsText": "(text, MD&A)"
   },
   {
    "input": "Payment volume (GPV, TPV or GTV)",
-   "tags": "None: a key metric reported in MD&A, not a financial-statement tag",
+   "tags": [],
    "derive": "Grey ‘Needs filing textʼ",
-   "readBeforeZero": "MD&A key metrics table for each quarter in the TTM window"
+   "readBeforeZero": "MD&A key metrics table for each quarter in the TTM window",
+   "tagsText": "None: a key metric reported in MD&A, not a financial-statement tag"
   },
   {
    "input": "Payments (transaction-based) revenue",
-   "tags": "Company tags; or RevenueFromContractWithCustomerExcludingAssessedTax split by product or service in the revenue note",
+   "tags": [],
    "derive": "Total revenues, labelled ‘Total revenue basisʼ",
-   "readBeforeZero": "Revenue disaggregation note"
+   "readBeforeZero": "Revenue disaggregation note",
+   "tagsText": "Company tags; or RevenueFromContractWithCustomerExcludingAssessedTax split by product or service in the revenue note"
   },
   {
    "input": "Settlement assets and funds held for customers",
-   "tags": "Company tags (rule 5.1); restricted cash held for customers",
+   "tags": [],
    "derive": "Not applicable if the company holds no customer funds (rule 5.8)",
-   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note"
+   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note",
+   "tagsText": "Company tags (rule 5.1); restricted cash held for customers"
   },
   {
    "input": "Settlement obligations and funds payable to customers",
-   "tags": "Company tags (rule 5.1); customer deposits",
+   "tags": [],
    "derive": "Not applicable if the company holds no customer funds (rule 5.8)",
-   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note"
+   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note",
+   "tagsText": "Company tags (rule 5.1); customer deposits"
   },
   {
    "input": "Transaction losses",
-   "tags": "Company tags; ProvisionForDoubtfulAccounts; ProvisionForLoanLeaseAndOtherLosses",
+   "tags": [
+    "ProvisionForDoubtfulAccounts",
+    "ProvisionForLoanLeaseAndOtherLosses"
+   ],
    "derive": "0 after reading the note (rule 5.7)",
-   "readBeforeZero": "Income statement; MD&A discussion of transaction and credit losses"
+   "readBeforeZero": "Income statement; MD&A discussion of transaction and credit losses",
+   "tagsText": "Company tags; ProvisionForDoubtfulAccounts; ProvisionForLoanLeaseAndOtherLosses"
   },
   {
    "input": "Hardware revenue and hardware cost of revenue",
-   "tags": "Revenue and cost tags split by product or service in the revenue note",
+   "tags": [],
    "derive": "Not applicable if the company sells no hardware (rule 5.8)",
-   "readBeforeZero": "Revenue note; income statement"
+   "readBeforeZero": "Revenue note; income statement",
+   "tagsText": "Revenue and cost tags split by product or service in the revenue note"
   },
   {
    "input": "Capitalised software development costs",
-   "tags": "PaymentsToDevelopSoftware",
+   "tags": [
+    "PaymentsToDevelopSoftware"
+   ],
    "derive": "0 after reading the note (rule 5.7)",
-   "readBeforeZero": "Property and equipment or intangible assets note"
+   "readBeforeZero": "Property and equipment or intangible assets note",
+   "tagsText": "PaymentsToDevelopSoftware"
   },
   {
    "input": "Interest income on customer funds",
-   "tags": "Company tags; otherwise total interest income, labelled ‘All interest incomeʼ",
+   "tags": [],
    "derive": "0 after reading the note (rule 5.7)",
-   "readBeforeZero": "Revenue note; interest income note; MD&A"
+   "readBeforeZero": "Revenue note; interest income note; MD&A",
+   "tagsText": "Company tags; otherwise total interest income, labelled ‘All interest incomeʼ"
   },
   {
    "input": "Crypto and digital-asset gains (losses)",
-   "tags": "The crypto asset gain (loss) line on the income statement (company or standard tag)",
+   "tags": [],
    "derive": "Not applicable if no crypto assets are held (rule 5.8)",
-   "readBeforeZero": "Crypto or digital assets note"
+   "readBeforeZero": "Crypto or digital assets note",
+   "tagsText": "The crypto asset gain (loss) line on the income statement (company or standard tag)"
   },
   {
    "input": "Operations and maintenance expense (utilities)",
-   "tags": "UtilitiesOperatingExpenseMaintenanceAndOperations; company tags",
+   "tags": [
+    "UtilitiesOperatingExpenseMaintenanceAndOperations"
+   ],
    "derive": "Operating expenses − Depreciation and amortisation − Taxes other than income taxes − Fuel and purchased power, labelled ‘Derived O&Mʼ",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "UtilitiesOperatingExpenseMaintenanceAndOperations; company tags"
   },
   {
    "input": "Total investment income (BDCs)",
-   "tags": "GrossInvestmentIncomeOperating; company tags",
+   "tags": [
+    "GrossInvestmentIncomeOperating"
+   ],
    "derive": "Sum of interest, dividend and fee income lines",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "GrossInvestmentIncomeOperating; company tags"
   },
   {
    "input": "Net investment income (BDCs)",
-   "tags": "NetInvestmentIncome; company tags",
+   "tags": [
+    "NetInvestmentIncome"
+   ],
    "derive": "Total investment income − Total expenses (after waivers) − Excise and income taxes",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "NetInvestmentIncome; company tags"
   },
   {
    "input": "Net asset value per share (BDCs)",
-   "tags": "NetAssetValuePerShare",
+   "tags": [
+    "NetAssetValuePerShare"
+   ],
    "derive": "Net assets ÷ shares outstanding",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "NetAssetValuePerShare"
   },
   {
    "input": "Net realised gains (losses) (BDCs)",
-   "tags": "RealizedInvestmentGainsLosses; company tags",
+   "tags": [
+    "RealizedInvestmentGainsLosses"
+   ],
    "derive": "Statement of operations line",
-   "readBeforeZero": ""
+   "readBeforeZero": "",
+   "tagsText": "RealizedInvestmentGainsLosses; company tags"
   },
   {
    "input": "Non-accrual investments (BDCs)",
-   "tags": "None: reported in MD&A",
+   "tags": [],
    "derive": "Grey ‘Needs filing textʼ",
-   "readBeforeZero": "MD&A portfolio quality section"
+   "readBeforeZero": "MD&A portfolio quality section",
+   "tagsText": "None: reported in MD&A"
   },
   {
    "input": "Unfunded commitments to portfolio companies",
-   "tags": "Company tags",
+   "tags": [],
    "derive": "0 after reading the note (rule 5.7)",
-   "readBeforeZero": "Commitments and contingencies note"
+   "readBeforeZero": "Commitments and contingencies note",
+   "tagsText": "Company tags"
   }
  ],
  "publicWording": [

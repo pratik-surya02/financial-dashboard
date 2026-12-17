@@ -515,7 +515,7 @@ UNIT_RANGE = {"x": (-50, 50), "days": (-400, 400)}
 def places_checked(key):
     """Rule 5.22 / Agent Pack B6: the places read before an input is declared missing."""
     row = _TAGMAP_ROW.get(key)
-    places = ["tagged data (companyfacts and the filing's own XBRL" + (", incl. " + row["tags"].split(";")[0].strip() if row and row.get("tags") else "") + ")",
+    places = ["tagged data (companyfacts and the filing's own XBRL" + (", incl. " + ", ".join(row["tags"][:3]) if row and row.get("tags") else "") + ")",
               "financial statements (balance sheet, income statement, cash flow and its supplemental disclosures)"]
     if row and row.get("readBeforeZero"):
         places.append(row["readBeforeZero"])

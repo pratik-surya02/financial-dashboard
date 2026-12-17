@@ -1,3 +1,4 @@
+import re
 """INPUT RULES — how every number is obtained (applies to every company; never a rule for one company).
 Implements Part B (periods) and Part C (inputs) of the 'How the AI Uses This' sheet; the sheet wins if they differ.
 
@@ -444,13 +445,18 @@ def _apply_tag_map():
         if not key or key not in INPUTS:
             continue
         spec = INPUTS[key]
-        spec.tags[:] = list(dict.fromkeys(list(row["tags"]) + list(spec.tags)))
+        tags = row["tags"].split(";") if isinstance(row["tags"], str) else row["tags"]
+        tags = [t.strip() for t in tags if re.match(r"^[A-Z][A-Za-z0-9]+$", t.strip())]  # XBRL element names only
+        spec.tags[:] = list(dict.fromkeys(tags + list(spec.tags)))
         if row.get("readBeforeZero"):
             READ_BEFORE_ZERO[key] = row["readBeforeZero"]
     return unmapped
 
 
 TAGMAP_UNMAPPED = _apply_tag_map()
+# Definitions D-07 (ranks above the rulebook's Appendix B order): bank revenue = net interest income + non-interest income,
+# which is what RevenuesNetOfInterestExpense carries; only financial companies report that tag.
+INPUTS["rev"].tags[:] = ["RevenuesNetOfInterestExpense"] + [t for t in INPUTS["rev"].tags if t != "RevenuesNetOfInterestExpense"]
 
 # Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
 # Core items the text reader must never fill (they are always tagged; a gap there is a tag-chain problem, rule C2)
