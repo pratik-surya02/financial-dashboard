@@ -123,7 +123,10 @@ def health():
         store_kind = auth.db().kind
     except Exception as e:  # database unreachable
         store_kind = f"unavailable ({type(e).__name__})"
-    return {"ok": True, "version": "3.0.0", "flags": len(engine.FLAGS), "sources": ["SEC EDGAR XBRL", "SEC filing text", "Yahoo Finance"],
+    return {"ok": True, "version": "5.0.0", "workbook": engine.LIB.get("source"), "rulebook": engine.LIB.get("rulebook"),
+            "flagsWithFormula": sum(1 for f in engine.FLAGS if f["formula"]),
+            "secUserAgent": "set" if os.environ.get("SEC_USER_AGENT") else "default (set SEC_USER_AGENT to 'RedFlag Terminal your@email')",
+            "flags": len(engine.FLAGS), "sources": ["SEC EDGAR XBRL", "SEC filing text", "Yahoo Finance"],
             "accounts": store_kind, "welcomeEmail": "configured" if mailer.configured() else "not configured",
             "textReader": (lambda p: f"on ({p[0]}, {p[2]})" if p[0] else "off: add GEMINI_API_KEY or ANTHROPIC_API_KEY")(textai.provider())}
 

@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -38,10 +39,22 @@ def _get(url: str, ttl: int = 86400, binary: bool = False):
                 time.sleep(wait)
             _last[0] = time.time()
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = r.read()
-            if r.headers.get("Content-Encoding") == "gzip":
-                data = gzip.decompress(data)
+        for attempt in range(3):  # rule 2.7: if SEC refuses a request, wait and retry
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    data = r.read()
+                    if r.headers.get("Content-Encoding") == "gzip":
+                        data = gzip.decompress(data)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 429, 500, 502, 503) and attempt < 2:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                if e.code == 403:
+                    raise RuntimeError("SEC EDGAR refused the request (HTTP 403). SEC limits each server to 10 requests a "
+                                       "second and blocks it for about 10 minutes when that is exceeded; try again shortly. "
+                                       "Also check SEC_USER_AGENT names the site and a contact email.") from None
+                raise
         key.write_bytes(data)
     return data if binary else json.loads(data)
 
