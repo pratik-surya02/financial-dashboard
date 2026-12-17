@@ -160,7 +160,16 @@ def tag_lines(lines, anchor, company_name=""):
             tags = _llm_tags(lines, anchor, company_name, key)
         except Exception:
             tags = None
+    # Context for meaning-based tagging (rule 3.1 step 4): a company with an 'affiliate fees' line sells cable/streaming
+    # channels, so its subscription, advertising, licensing and content lines are media revenue (Communication & Media).
+    if any(re.search(r"affiliate fee", l["name"], re.I) for l in lines) and not str(anchor or "").startswith("S8."):
+        anchor_media = "S8.4"
+    else:
+        anchor_media = None
     for i, l in enumerate(lines):
+        if anchor_media and re.search(r"subscription|affiliate|advertising|licens|content|theatrical", l["name"], re.I):
+            l["tag"], l["tagger"] = tag_line(l["name"], anchor_media), "rules"
+            continue
         if tags is not None and (tags[i] in SUB_NAMES or tags[i] is None):
             l["tag"], l["tagger"] = tags[i], "llm"
         else:

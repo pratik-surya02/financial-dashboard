@@ -40,7 +40,7 @@ class AnalyzeRequest(BaseModel):
     deadline: int | None = None  # seconds the AI reader may use before returning what it has (diagnostics)
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
-LOCK_VERSION = "v5b"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+LOCK_VERSION = "v5c"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
 
 
 class SignupRequest(BaseModel):
