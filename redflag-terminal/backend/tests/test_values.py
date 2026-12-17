@@ -56,7 +56,7 @@ CASES = [
     ('S1.3-04-1', 'Capex ÷ D&A', capex / v(F, 'DepreciationDepletionAndAmortization', y), 'x'),
     ('S1.3-09-3', 'Net debt ÷ EBITDA', (debt - v(I, 'CashAndCashEquivalentsAtCarryingValue', y) - v(I, 'MarketableSecuritiesCurrent', y)) / (ebit + v(F, 'DepreciationDepletionAndAmortization', y)), 'x'),
     ('S1.3-10-1', 'Tax-rate change (pp)', etr(2025) - etr(2024), 'pp'),
-    ('S1.3-12-1', 'Non-operating reliance', abs(v(F, 'NonoperatingIncomeExpense', y)) / v(F, 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', y) * 100, '%'),
+    ('S1.3-12-1', 'Non-operating reliance', v(F, 'NonoperatingIncomeExpense', y) / v(F, 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', y) * 100, '%'),
     ('S1.3-07-2', 'Sloan accruals', (ni - cfo) / ((ta + ta0) / 2) * 100, '%'),
     ('S1.3-09-1', "Altman Z''", 6.56 * (ca - cl) / ta + 3.26 * re_ / ta + 6.72 * ebit / ta + 1.05 * eq / tl, ''),
     ('S1.3-07-1', 'Beneish M-score', M, ''),

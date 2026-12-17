@@ -14,7 +14,7 @@ SIC_EXACT = {
     7372: "S1.1", 7370: "S1.4", 7374: "S1.4", 7371: "S1.5", 7373: "S1.5", 7379: "S1.5", 3674: "S1.2", 3559: "S1.2", 3825: "S1.2",
     5961: "S2.2", 5810: "S2.5", 5812: "S2.5", 7011: "S2.6", 7990: "S2.6", 7996: "S2.6", 4700: "S2.6", 3911: "S2.4",
     3812: "S3.1", 4512: "S3.4", 4953: "S3.6", 4955: "S3.6", 2834: "S4.1", 2835: "S4.3", 2836: "S4.2", 5047: "S4.3",
-    6324: "S4.5", 8731: "S4.6", 3826: "S4.6", 2911: "S5.3", 3533: "S5.2", 6726: "S6.2", 6311: "S6.5", 6321: "S6.5",
+    6324: "S4.5", 8731: "S4.6", 3826: "S4.6", 2911: "S5.3", 3533: "S5.2", 6726: "S6.6", 6311: "S6.5", 6321: "S6.5",
     6331: "S6.4", 6351: "S6.4", 6399: "S6.4", 6411: "S6.4", 6798: "S7.1", 4813: "S8.3", 4812: "S8.3", 4841: "S8.4",
     4832: "S8.5", 4833: "S8.5", 2711: "S8.5", 2721: "S8.5", 7841: "S8.1", 7812: "S8.1", 7819: "S8.1", 7822: "S8.1",
     7389: "S3.6", 6199: "S6.2", 6141: "S6.2", 6153: "S6.2", 6159: "S6.2", 6162: "S6.2",
@@ -58,7 +58,13 @@ RULES = [
     (r"\b(broadcast|retransmission|publishing|advertising agenc|agency fees|outdoor advertising|radio|television)", "S8.5"),
     (r"\b(premiums?\b|policyholder|annuit|reinsurance|underwriting)", "INS"),
     (r"\b(net interest income|interest income on loans|deposit|consumer and community banking|commercial banking)", "S6.1"),
-    (r"\b(payment|transaction processing|data processing|consumer loan|credit card|lending)", "S6.2"),
+    # Rule 3.1a routing: payment processing, merchant acquiring, gateways, networks and POS software sold with processing
+    # go to S1.6 (never S6.2); interest and fees on loans the company holds go to S6.2.
+    (r"\b(payment processing|transaction processing|merchant (acquiring|services)|payment (gateway|network|services|platform)|"
+     r"transaction (revenue|fees)|processing fees|card network|issuer processing|transaction-based|total payment volume|"
+     r"interchange|point-of-sale)", "S1.6"),
+    (r"\b(payment|data processing)", "S1.6"),
+    (r"\b(consumer loan|credit card|lending|loan fees|interest and fees on loans|buy now|personal loan|auto loan|student loan)", "S6.2"),
     (r"\b(management fees|performance fees|asset management|wealth|trading|brokerage|advisory|underwriting fees|exchange|clearing)", "S6.3"),
     (r"\b(mortgage loans and securities|mortgage-backed)", "S7.5"),
     (r"\b(home sales|homebuilding|land sales|lots closed|condominium)", "S7.6"),

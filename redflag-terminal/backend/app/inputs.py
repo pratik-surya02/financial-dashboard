@@ -245,6 +245,52 @@ inp("cet1Well", "CET1 well-capitalised minimum", "instant", "BS", ["CommonEquity
 inp("level3", "Level 3 assets (fair value)", "instant", "BS", [])  # read from the 10-K XBRL instance (fair-value hierarchy axis)
 inp("capIntang", "Payments to acquire intangible assets", "flow", "CF", ["PaymentsToAcquireIntangibleAssets"])
 inp("reitTaxable", "REIT taxable income", "flow", "IS", [], untagged=True)  # income taxes note, 10-K only: read from text (rule C9)
+# ---- v5 workbook (Payments S1.6, BDC S6.6 and others): items with no standard tag are read from filing text (rule 5.9)
+inp("warrantyPaid", "Warranty claims paid (settlements)", "flow", "IS", ["ProductWarrantyAccrualPayments"])
+inp("payRev", "Payments (transaction-based) revenue", "flow", "IS", [], untagged=True,
+    fallback=lambda r, y: r.combo(y, ["rev"], allow_na=False), fallback_text="Total revenue basis (payments revenue not split out)")
+inp("payVol", "Payment volume (TPV / GPV / GTV)", "flow", "IS", [], untagged=True)
+inp("procCost", "Transaction and processing costs", "flow", "IS", [], untagged=True)
+inp("txLoss", "Transaction and credit losses", "flow", "IS", ["ProvisionForDoubtfulAccounts", "ProvisionForLoanLeaseAndOtherLosses"], untagged=True)
+inp("settleAssets", "Settlement assets and funds held for customers", "instant", "BS", [], untagged=True)
+inp("settleObl", "Settlement obligations and funds payable to customers", "instant", "BS", [], untagged=True)
+inp("settleChg", "Change in settlement and customer-fund balances in operating cash flow", "flow", "CF", [], untagged=True)
+inp("hwRev", "Hardware revenue", "flow", "IS", [], untagged=True)
+inp("hwCost", "Hardware cost of revenue", "flow", "IS", [], untagged=True)
+inp("floatInt", "Interest income on customer funds", "flow", "IS", [], untagged=True,
+    fallback=lambda r, y: r.combo(y, ["intinc"], allow_na=False), fallback_text="All interest income")
+inp("cryptoGain", "Gains (losses) on crypto and digital assets", "flow", "IS", ["CryptoAssetGainLoss"], untagged=True)
+inp("merchLoans", "Loans, merchant cash advances and consumer receivables (net)", "instant", "BS", ["FinancingReceivableExcludingAccruedInterestAfterAllowanceForCreditLoss", "LoansAndLeasesReceivableNetReportedAmount"])
+inp("utilOM", "Operations and maintenance expense", "flow", "IS", ["UtilitiesOperatingExpenseMaintenanceAndOperations"],
+    fallback=lambda r, y: r.combo(y, ["costs", "-da", "-taxOther?", "-fuel?"], allow_na=True), fallback_text="Derived O&M")
+inp("taxOther", "Taxes other than income taxes", "flow", "IS", ["TaxesExcludingIncomeAndExciseTaxes"])
+inp("fuel", "Fuel and purchased power", "flow", "IS", ["FuelCosts", "CostOfPurchasedPower", "UtilitiesOperatingExpenseFuelAndPurchasedPower"])
+inp("loanSaleGain", "Gains on sale of loans", "flow", "IS", ["GainLossOnSalesOfLoansNet"])
+inp("loanFV", "Fair-value changes on loans held at fair value", "flow", "IS", ["FairValueOptionChangesInFairValueGainLoss1"])
+inp("bdcTII", "Total investment income", "flow", "IS", ["GrossInvestmentIncomeOperating"], untagged=True)
+inp("bdcFees", "Prepayment, amendment, structuring and other fee income", "flow", "IS", ["FeeIncome"], untagged=True)
+inp("bdcRealised", "Net realised gains (losses) on investments", "flow", "IS", ["RealizedInvestmentGainsLosses", "DebtAndEquitySecuritiesRealizedGainLoss"], untagged=True)
+inp("bdcUnreal", "Net change in unrealised appreciation (depreciation)", "flow", "IS", ["UnrealizedGainLossOnInvestments", "DebtAndEquitySecuritiesUnrealizedGainLoss"], untagged=True)
+inp("bdcOps", "Net increase (decrease) in net assets from operations", "flow", "IS", ["NetIncomeLoss"])
+inp("invCost", "Total investments at amortised cost", "instant", "BS", ["InvestmentOwnedAtCost"], untagged=True)
+inp("invFV", "Total investments at fair value", "instant", "BS", ["InvestmentOwnedAtFairValue"], untagged=True)
+inp("nonaccCost", "Investments on non-accrual at amortised cost", "instant", "BS", [], untagged=True)
+inp("nonaccFV", "Investments on non-accrual at fair value", "instant", "BS", [], untagged=True)
+inp("top10FV", "Fair value of the ten largest portfolio companies", "instant", "BS", [], untagged=True)
+inp("firstLienFV", "First-lien senior secured investments at fair value", "instant", "BS", [], untagged=True)
+inp("juniorFV", "Second-lien, subordinated and equity investments at fair value", "instant", "BS", [], untagged=True)
+inp("fundings", "New investment fundings (gross originations)", "flow", "CF", ["PaymentsToAcquireInvestments"], untagged=True)
+inp("debtPrin", "Total debt outstanding (principal)", "instant", "BS", ["DebtInstrumentCarryingAmount", "LongTermDebt"], untagged=True)
+inp("unsecNotes", "Unsecured notes outstanding", "instant", "BS", ["UnsecuredDebt", "SeniorNotes"], untagged=True)
+inp("unfundedComm", "Unfunded commitments to portfolio companies", "instant", "BS", [], untagged=True)
+inp("facCommitted", "Total committed capacity of revolving credit facilities", "instant", "BS", ["LineOfCreditFacilityMaximumBorrowingCapacity"])
+inp("waYield", "Weighted-average yield on debt investments at amortised cost", "instant", "BS", [], untagged=True, unit="pure")
+inp("bdcExp", "Total expenses", "flow", "IS", ["OperatingExpenses", "CostsAndExpenses"], untagged=True)
+inp("baseFee", "Base management fees", "flow", "IS", ["ManagementFeeExpense"], untagged=True)
+inp("incFee", "Incentive fees", "flow", "IS", ["IncentiveFeeExpense"], untagged=True)
+inp("feeWaiver", "Management and incentive fee waivers", "flow", "IS", ["ManagementFeeWaived"], untagged=True)
+inp("navIssueEff", "Per-share NAV effect of share issuance and repurchases", "flow", "IS", [], untagged=True, unit="USD/shares")
+inp("exciseTax", "Excise tax expense", "flow", "IS", ["ExciseTaxExpense"], untagged=True)
 inp("majorCustPct", "Largest customer, share of revenue", "instant", "IS", [], unit="pure")  # 10-K instance, ASC 280 major customers
 inp("largestLinePct", "Largest product line, share of revenue", "instant", "IS", [], unit="pure")  # 10-K revenue table
 # banks / specialty finance
@@ -361,6 +407,15 @@ TAGMAP_KEYS = {
     # rows that cover several inputs or have no tags of their own
     "Current assets / current liabilities": None, "Debt": None, "Debt maturing within 24 months": None, "Goodwill / intangible assets": None,
     "Comparable sales growth": None,
+    # v5 rulebook Appendix B rows
+    "Stockholdersʼ equity": "eq", "Total debt": None, "Interest income (on cash and investments)": "intinc",
+    "Payment volume (GPV, TPV or GTV)": None, "Payments (transaction-based) revenue": None,
+    "Settlement assets and funds held for customers": None, "Settlement obligations and funds payable to customers": None,
+    "Transaction losses": None, "Hardware revenue and hardware cost of revenue": None, "Capitalised software development costs": "capsw",
+    "Interest income on customer funds": None, "Crypto and digital-asset gains (losses)": None,
+    "Operations and maintenance expense (utilities)": "utilOM", "Total investment income (BDCs)": "bdcTII",
+    "Net investment income (BDCs)": "netInvInc", "Net asset value per share (BDCs)": "nav", "Net realised gains (losses) (BDCs)": "bdcRealised",
+    "Non-accrual investments (BDCs)": None, "Unfunded commitments to portfolio companies": None,
 }
 TAGMAP_MULTI = {"Current assets / current liabilities": {"AssetsCurrent": "ca", "LiabilitiesCurrent": "cl"},
                 "Goodwill / intangible assets": {"Goodwill": "goodwill", "IntangibleAssetsNetExcludingGoodwill": "intang", "FiniteLivedIntangibleAssetsNet": "intang"}}

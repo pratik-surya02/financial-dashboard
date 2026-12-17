@@ -40,7 +40,7 @@ class AnalyzeRequest(BaseModel):
     deadline: int | None = None  # seconds the AI reader may use before returning what it has (diagnostics)
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
-LOCK_VERSION = "v4"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+LOCK_VERSION = "v5"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
 
 
 class SignupRequest(BaseModel):
@@ -193,11 +193,20 @@ def last_report(ticker: str, part: str = "summary"):
     return _summary(d)
 
 
+def _confidence_counts(flags_out):
+    out = {"A": 0, "B": 0, "C": 0}
+    for f in flags_out:
+        for r in f["results"].values():
+            if r.get("confidence") in out:
+                out[r["confidence"]] += 1
+    return out
+
+
 def _summary(d):
     ys = [str(y) for y in d["years"]]
     T = d.get("table", {})
     fig = {k: {y: (T.get(k, {}).get("values", {}).get(y) or {}).get("value") for y in ys} for k in ("rev", "ni", "cfo", "ta", "eq")}
-    return {"phase": d.get("phase"), "figures_usd_m": fig, "sub": [k["sub"] for k in d["selection"]["kept"]],"ticker": d["ticker"], "generated": d["generated"], "elapsed": d.get("elapsed"), "periods": d["periods"],
+    return {"phase": d.get("phase"), "status": d.get("status"), "dataConfidence": d.get("dataConfidence"), "figures_usd_m": fig, "sub": [k["sub"] for k in d["selection"]["kept"]],"ticker": d["ticker"], "generated": d["generated"], "elapsed": d.get("elapsed"), "periods": d["periods"],
             "textReader": d.get("textReader"), "textInputs": d.get("textInputs"),
             "scores": {y: {k: d["scores"][y][k] for k in ("final", "label", "coverage", "counts", "greyReasons")} for y in ys},
             "events8k": {y: len(v) for y, v in (d.get("events8k") or {}).items()},
@@ -277,6 +286,12 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         except Exception:
             pass
     anchor = sic_anchor(sub.get("sic"))
+    # Rule 3.1a: a company that reports as an investment company (net asset value, net investment income, a Schedule of
+    # Investments) is S6.6 Business Development Companies & Credit Funds, 100%.
+    _gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    is_inv_co = ("NetAssetValuePerShare" in _gaap and ("NetInvestmentIncome" in _gaap or "InvestmentOwnedAtFairValue" in _gaap))
+    if is_inv_co:
+        anchor = "S6.6"
 
     # ---- Step 1: revenue split, locked per 10-K so every user sees the same tags ----
     lock_key = filing["accessionNumber"] + ":" + LOCK_VERSION
@@ -291,7 +306,7 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
             parsed = segments.parse_instance(inst)
             table = segments.revenue_table(parsed, probe.fy_ends[-1])
             extras = segments.extras(parsed)
-        lines = segments.tag_lines(table["lines"], anchor, info["name"])
+        lines = [] if is_inv_co else segments.tag_lines(table["lines"], anchor, info["name"])
         from_table = bool(lines)
         if not lines:
             rv = probe.get("rev", probe.years[-1]) if probe.years else None
@@ -516,6 +531,9 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         "checks": [c for c in R.checks.values() if c["year"] in years],
         "events8k": events,
         "phase": mode,
+        # Agent Pack, Agent 6: "Provisional" until every step has finished (text read, no flag pending)
+        "status": "Final" if mode == "full" and not any(r["status"] == "PENDING" for f in flags_out for r in f["results"].values()) else "Provisional",
+        "dataConfidence": _confidence_counts(flags_out),
         "registrantNote": registrant_note,
         "textReader": ai_status,
         "textInputs": c9_status,
@@ -561,6 +579,31 @@ def debug_full(ticker: str, wait: int = 20):
     th.start()
     th.join(timeout=max(1, min(wait, 250)))
     return {"done": not th.is_alive(), "stages": list(progress.LOG), **box}
+
+
+@app.get("/api/v1/accuracy/{ticker}")
+def accuracy_check(ticker: str, mode: str = "fast"):
+    """Agent Pack Part H acceptance test for one company: independent recomputation of every tagged input (four
+    discrete quarters / exact-date balances), independent regrading of every colour, and the must-be-zero checks.
+    mode=last uses the last finished full report on this server (text flags graded) when there is one."""
+    from . import accuracy  # noqa: PLC0415
+    t = ticker.strip().upper()
+    d = None
+    if mode == "last" and (LAST / f"{t}.json").exists():
+        d = json.loads((LAST / f"{t}.json").read_text())
+    if d is None:
+        try:
+            d = json.loads(json.dumps(_run(AnalyzeRequest(ticker=t), "fast"), default=str))
+        except HTTPException as e:
+            return {"ticker": t, "error": e.detail}
+    try:
+        cf = sec.companyfacts(d["cik"])
+    except Exception as e:
+        return {"ticker": t, "error": f"companyfacts: {type(e).__name__}"}
+    out = accuracy.check_payload(d, cf)
+    out.update({"phase": d.get("phase"), "anchorDate": d.get("anchorDate"), "subs": [k["sub"] for k in d["selection"]["kept"]],
+                "selected": len(d["flags"])})
+    return out
 
 
 @app.get("/api/v1/debug/ai")

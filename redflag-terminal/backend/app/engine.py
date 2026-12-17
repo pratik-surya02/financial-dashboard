@@ -13,12 +13,48 @@ SUBS = {s["id"]: s for s in LIB["subIndustries"]}
 SET = LIB["settings"]
 NO_MIX = {"Financials", "Real Estate"}
 
-# Map every flag to the evaluator of the first flag that uses the same formula text.
-_rep = {}
+# Map every flag to its evaluator by FORMULA TEXT (rule 1.11: same name / same formula = same calculation).
+# formula_texts.json records the formula text each evaluator in formulas.py was written for; formulas new or rewritten
+# in the v5 workbook are in formulas_v5.S5 (keyed by any flag ID of that formula's family).
+from .formulas_v5 import S5  # noqa: E402
+
+_TEXT_OF_SPEC = json.loads((Path(__file__).resolve().parent / "data" / "formula_texts.json").read_text())
+_text2spec = {t: SPECS[i] for i, t in _TEXT_OF_SPEC.items() if i in SPECS}
+_family = {}
 for f in FLAGS:
     if f["formula"]:
-        _rep.setdefault(f["formula"], f["id"])
-SPEC_OF = {f["id"]: SPECS.get(_rep.get(f["formula"], "")) for f in FLAGS}
+        _family.setdefault(f["formula"], []).append(f["id"])
+_TEXT_ALIAS = {  # v5 rewrote the wording; same calculation as the evaluator written for the earlier text
+    "Regulatory Actions and Investigations [TEXT]": "S1.4-10-2",
+    "Supervisory and Regulatory Actions [TEXT]": "S6.1-12-2",
+}
+
+
+def _spec_for(f):
+    t = f["formula"] or ""
+    if t in _text2spec:
+        return _text2spec[t]
+    for i in _family.get(t, []):
+        if i in S5:
+            return S5[i]
+    base = re.sub(r"\s*\[(TEXT|GATE)\]", "", f["name"] or "")
+    for nm, sid in _TEXT_ALIAS.items():
+        if (f["name"] or "").startswith(nm.split(" [")[0]) and sid in SPECS:
+            return SPECS[sid]
+    return None
+
+
+SPEC_OF = {f["id"]: _spec_for(f) for f in FLAGS}
+
+# Rule 1.9: Red and Green cells with extra conditions ("or …", "while …") that a single number cannot express.
+import dataclasses as _dc  # noqa: E402
+
+from .formulas_v5 import GRADER_BY_NAME  # noqa: E402
+
+for _f in FLAGS:
+    _g = GRADER_BY_NAME.get(_f["name"])
+    if _g and SPEC_OF.get(_f["id"]) and not SPEC_OF[_f["id"]].grade:
+        SPEC_OF[_f["id"]] = _dc.replace(SPEC_OF[_f["id"]], grade=_g[0], **({"f": _g[1]} if _g[1] else {}))
 
 # Rule C10: the only Grey reasons allowed. Each Grey flag also names the missing input.
 GREY_TEXT = {
@@ -40,7 +76,8 @@ TEN_K_BASIS = ("Mixed", "10-K only")
 
 # ======================================================================================= calculator ====
 class NothingToCover(Exception):
-    """Rule C18: the bottom of the ratio is a burden being covered and it is 0 → Green 'Nothing to cover'."""
+    """Rule C18 / 5.18: the bottom of the ratio is a burden being covered and it is 0 → Green 'Nothing to cover'.
+    A flag's own fallback can name another Green reason (e.g. 'No hardware loss'); pass it as the argument."""
 
 
 class LossYear(Exception):
@@ -409,9 +446,10 @@ def evaluate(flag, C: Calc, years, text_results, custom=None):
                 continue
             out["years"][y] = {"status": grade, "value": val, "unit": spec.unit if spec.test in ("L",) else _change_unit(spec),
                                "figures": _figures(C), "notes": _notes(C)}
-        except NothingToCover:
-            out["years"][y] = {"status": "G", "value": None, "unit": spec.unit, "figures": _figures(C), "notes": ["Nothing to cover (rule C18)"],
-                               "detail": "Nothing to cover: the amount being covered is 0 (rule C18)."}
+        except NothingToCover as nc:
+            why = nc.args[0] if nc.args else "Nothing to cover"
+            out["years"][y] = {"status": "G", "value": 0.0, "unit": spec.unit, "figures": _figures(C), "notes": [why],
+                               "detail": f"{why}: " + ("the amount being covered is 0 (rule 5.18)." if why == "Nothing to cover" else "the flag's own fallback (column R) says Green.")}
             continue
         except LossYear as ly:
             try:
@@ -458,7 +496,79 @@ def evaluate(flag, C: Calc, years, text_results, custom=None):
         except Exception as ex:  # never let one flag break the report
             out["years"][y] = {"status": "GREY", "reason": "check", "detail": f"{GREY_TEXT['check']}: calculation error ({type(ex).__name__})"}
     apply_trend_rule(flag, spec, out["years"], years)
+    for y in years:
+        annotate(flag, spec, out["years"].get(y))
     return out
+
+
+# ============================================================== Agent Pack: confidence, gap codes, Gate B ====
+GAP_CODE = {"history": "G1", "notfound": "G2", "text": "G3", "noeval": "G3", "check": "G5", "nm": "SB", "small": "SB"}
+_TAGMAP_ROW = {}
+for _row in LIB.get("tagMap", []):
+    from .inputs import TAGMAP_KEYS as _TK  # noqa: E402
+    if _TK.get(_row["input"]):
+        _TAGMAP_ROW[_TK[_row["input"]]] = _row
+FORBIDDEN = (999.0, -999.0, 9999.0)
+UNIT_RANGE = {"x": (-50, 50), "days": (-400, 400)}
+
+
+def places_checked(key):
+    """Rule 5.22 / Agent Pack B6: the places read before an input is declared missing."""
+    row = _TAGMAP_ROW.get(key)
+    places = ["tagged data (companyfacts and the filing's own XBRL" + (", incl. " + row["tags"].split(";")[0].strip() if row and row.get("tags") else "") + ")",
+              "financial statements (balance sheet, income statement, cash flow and its supplemental disclosures)"]
+    if row and row.get("readBeforeZero"):
+        places.append(row["readBeforeZero"])
+    places.append("MD&A and notes (AI reader, rule 5.9)")
+    return places
+
+
+def confidence_of(fig):
+    """Agent Pack B5: A = XBRL tag for the exact period; B = read from filing text with a quote, or derived from A/B parts;
+    C = a 10-K figure carried into a quarterly window (rule 4.11) or a column R fallback."""
+    if fig.get("stale") or fig.get("tenk"):
+        return "C"
+    if fig.get("tag") == "Filing text" or fig.get("derived"):
+        return "B"
+    return "A"
+
+
+def annotate(flag, spec, r):
+    if not r:
+        return
+    st = r.get("status")
+    if st == "GREY":
+        r["gap"] = {"code": GAP_CODE.get(r.get("reason"), "G2"), "input": r.get("inputKey") or r.get("input") or "",
+                    "places": places_checked(r.get("inputKey")) if r.get("inputKey") else ["filing text sections in Appendix A"]}
+        return
+    if st not in ("G", "Y", "R"):
+        return
+    figs = r.get("figures") or []
+    grades = [confidence_of(f) for f in figs] or (["B"] if spec and spec.kind in ("text", "gate") else ["A"])
+    if any("Fallback" in str(n) or "fallback" in str(n) for n in (r.get("notes") or [])) or r.get("fallback"):
+        grades.append("C")
+    r["confidence"] = max(grades)  # 'C' > 'B' > 'A': the lowest grade of its inputs
+    # Gate B: no forbidden output, every colour has a number in the unit of its limits, values inside sane unit ranges
+    v = r.get("value")
+    bad = None
+    if spec and spec.kind == "calc":
+        if v is None and not r.get("notes"):
+            bad = "a colour with no value (rule 6.7)"
+        elif isinstance(v, (int, float)) and (v in FORBIDDEN or v != v or abs(v) == float("inf")):
+            bad = f"forbidden output {v}"
+        else:
+            lo_hi = UNIT_RANGE.get(spec.unit)
+            if lo_hi and isinstance(v, (int, float)) and not lo_hi[0] <= v <= lo_hi[1] and not _limits_allow(flag, v):
+                bad = f"value {v:.2f}{spec.unit} outside the {spec.unit} range {lo_hi}"
+    if bad:
+        r.update({"status": "GREY", "reason": "check", "detail": f"Failed data check (Gate B): {bad}",
+                  "gap": {"code": "G5", "input": "", "places": ["Gate B output checks"]}})
+        r.pop("confidence", None)
+
+
+def _limits_allow(flag, v):
+    c = _cond(flag.get("r") or "")
+    return bool(c and abs(v) <= abs(c[1]) * 3)
 
 
 def _change_unit(spec):

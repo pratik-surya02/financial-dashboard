@@ -68,6 +68,20 @@ def main():
                          "counts": clean(r[6]), "typical": clean(r[7]), "notHere": clean(r[8])})
     tagging_rule = next((clean(r[0]) for r in ws.iter_rows(values_only=True) if r[0] and str(r[0]).startswith("Tagging rules")), None)
 
+    # The v5 workbook holds data only; every instruction (settings, Appendix A text rules, Appendix B tags, Appendix C
+    # wording) lives in RedFlag_Rulebook.pdf, transcribed into backend/data/rulebook_data.json.
+    if "How the AI Uses This" not in wb.sheetnames:
+        rb = json.loads((ROOT / "backend" / "data" / "rulebook_data.json").read_text())
+        out = {"source": SRC.name, "rulebook": rb["source"], "industries": industries, "categories": categories, "subIndustries": subs,
+               "taggingRule": tagging_rule, "settings": rb["settings"], "textRules": rb["textRules"], "textGeneral": [],
+               "tagMap": rb["tagMap"], "publicWording": rb["publicWording"], "flags": flags}
+        for dest in (ROOT / "backend" / "app" / "data" / "library.json", ROOT / "public" / "data" / "library.json",
+                     ROOT / "backend" / "public" / "data" / "library.json"):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+        print(f"{len(flags)} flags, {len(subs)} sub-industries, {len(industries)} industries, settings={rb['settings']} (rulebook data)")
+        return
+
     # ---- Score settings (yellow cells) ----
     ws = wb["How the AI Uses This"]
     settings, in_block = {}, False

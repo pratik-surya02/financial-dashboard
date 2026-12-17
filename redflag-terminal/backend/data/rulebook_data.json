@@ -1,0 +1,878 @@
+{
+ "source": "RedFlag_Rulebook.pdf (Section 7, Appendices A-C)",
+ "settings": {
+  "pointsGreen": 100,
+  "pointsYellow": 50,
+  "pointsRed": 0,
+  "criticalCap": 40,
+  "lowConfidence": 0.6,
+  "bandStrong": 80,
+  "bandWatch": 60,
+  "bandWeak": 40,
+  "trendTrigger": 0.5
+ },
+ "textRules": [
+  {
+   "flag": "Control, Restatement and Auditor Signals [GATE]",
+   "where": "10-K Item 9A (managementʼs report on internal control) and the auditorʼs report on internal control. 10-Q Item 4 for remediation or changes during the year. EDGAR filing index: 8-K Item 4.02 (non-reliance), 8-K Item 4.01 (auditor change), Forms 10-K/A and 10-Q/A. The restatement or revision note in the financial statements. The auditorʼs report and the going-concern note in the 10-K.",
+   "extract": "(a) Material weakness and ICFR opinion: Whether management concludes internal control over financial reporting (ICFR) is effective; whether the auditorʼs ICFR opinion is unqualified or adverse; every material weakness named and whether it has been remediated (fixed); any significant deficiency disclosed. Use the latest 10-K filed in the window and any later 10-Q in the window. a. Restatements: every filing in the window that corrects earlier figures. ‘Big Rʼ = earlier statements declared unreliable and reissued; an 8-K Item 4.02 is always Big R. ‘little rʼ = an error corrected in the current filing without reissuing earlier statements. b. Opinion type (unqualified, qualified, adverse, disclaimed); whether the words ‘substantial doubt about the Companyʼs ability to continue as a going concernʼ appear; whether managementʼs plans are said to alleviate that doubt. c. Auditor changes: whether the auditor was dismissed or resigned.",
+   "grey": "(a) is Grey only if no 10-K was filed in the window (for example a newly listed company); a company exempt from the auditorʼs attestation is graded on managementʼs conclusion alone. (b) restatements and (c) auditor change are never Grey: no such filing means none. Going-concern wording is Grey only if no 10-K was filed in the window. The flag is graded on the parts that were read, and is Grey only if every part is Grey.",
+   "ids": [
+    "S1.1-10-2",
+    "S1.2-10-2",
+    "S1.3-10-2",
+    "S1.4-10-3",
+    "S1.5-10-2",
+    "S1.6-10-3",
+    "S2.1-10-2",
+    "S2.2-10-2",
+    "S2.3-10-2",
+    "S2.4-10-2",
+    "S2.5-10-2",
+    "S2.6-10-2",
+    "S3.1-10-2",
+    "S3.2-10-2",
+    "S3.3-10-3",
+    "S3.4-10-2",
+    "S3.5-10-3",
+    "S3.6-10-2",
+    "S4.1-10-3",
+    "S4.2-10-3",
+    "S4.3-10-3",
+    "S4.4-10-3",
+    "S4.5-10-3",
+    "S4.6-10-2",
+    "S5.1-10-3",
+    "S5.2-10-3",
+    "S5.3-10-3",
+    "S5.4-10-3",
+    "S5.5-10-3",
+    "S5.6-10-3",
+    "S6.1-12-3",
+    "S6.2-12-3",
+    "S6.3-12-3",
+    "S6.4-12-3",
+    "S6.5-12-3",
+    "S6.6-12-3",
+    "S7.1-10-3",
+    "S7.2-10-3",
+    "S7.3-10-3",
+    "S7.4-10-3",
+    "S7.5-10-3",
+    "S7.6-10-2",
+    "S8.1-10-2",
+    "S8.2-10-2",
+    "S8.3-10-3",
+    "S8.4-10-3",
+    "S8.5-10-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Regulatory Actions and Investigations [TEXT]",
+   "where": "10-K Item 3 (Legal Proceedings) and the legal proceedings or contingencies note; 10-Q Part II Item 1; 8-K Items 1.01 and 8.01. Also run SEC full-text search on the companyʼs filings in the window for: subpoena; civil investigative demand; Wells notice; consent order; cease-and-desist; ‘filed a complaintʼ; ‘enforcement actionʼ; attorney general. Read each hit in context. Never count text that appears only inside an exhibit (merger agreements, contracts, credit agreements).",
+   "extract": "Each new government investigation, subpoena, Wells notice, consent order, cease-and-desist order or government fine first disclosed in the window. One matter counts once, even when later filings repeat it. Ignore private lawsuits and routine examinations. A tax authorityʼs formal proposed assessment or deficiency notice (for example an IRS Notice of Proposed Adjustment or Statutory Notice of Deficiency) counts as one government action, first disclosed in the window; it is not a fine, so its amount does not trigger the fine limit, and it is not a lawsuit unless the company or the agency takes it to court. For each fine, its amount, to compare with TTM operating income. Also each lawsuit or enforcement action filed by a government agency (federal or state) against the company: it counts once, on the date first disclosed, and makes the flag Red on its own. For each event show its name, the agency, the date and the filing it came from.",
+   "grey": "Never Grey: nothing disclosed means 0.",
+   "ids": [
+    "S1.1-10-3",
+    "S1.2-10-3",
+    "S1.3-10-3",
+    "S1.4-10-2",
+    "S1.5-10-3",
+    "S1.6-10-2",
+    "S2.1-10-3",
+    "S2.2-10-3",
+    "S2.3-10-3",
+    "S2.4-10-3",
+    "S2.5-10-3",
+    "S2.6-10-3",
+    "S3.1-10-3",
+    "S3.2-10-3",
+    "S3.3-10-2",
+    "S3.4-10-3",
+    "S3.5-10-2",
+    "S3.6-10-3",
+    "S4.4-10-2",
+    "S4.5-10-2",
+    "S4.6-10-3",
+    "S5.1-10-2",
+    "S5.2-10-2",
+    "S5.3-10-2",
+    "S5.4-10-2",
+    "S5.5-10-2",
+    "S5.6-10-2",
+    "S7.1-10-2",
+    "S7.2-10-2",
+    "S7.3-10-2",
+    "S7.4-10-2",
+    "S7.6-10-3",
+    "S8.1-10-3",
+    "S8.2-10-3",
+    "S8.3-10-2",
+    "S8.4-10-2",
+    "S8.5-10-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Supervisory and Regulatory Actions [TEXT]",
+   "where": "10-K Item 1 (Supervision and Regulation) and Item 1A; the legal proceedings note; 10-Q Part II Item 1; 8-K Items 1.01 and 8.01. Also run SEC full-text search on the companyʼs filings in the window for: subpoena; civil investigative demand; Wells notice; consent order; cease-and-desist; ‘filed a complaintʼ; ‘enforcement actionʼ; attorney general. Read each hit in context. Never count text that appears only inside an exhibit (merger agreements, contracts, credit agreements).",
+   "extract": "Each formal agreement, consent order, cease-and-desist order, memorandum of understanding or capital restriction first disclosed in the window. One matter counts once. Ignore routine regulatory examinations. Also each lawsuit or enforcement action filed by a government agency (federal or state) against the company: it counts once, on the date first disclosed, and makes the flag Red on its own. For each event show its name, the agency, the date and the filing it came from.",
+   "grey": "Never Grey: nothing disclosed means 0.",
+   "ids": [
+    "S6.1-12-2",
+    "S6.2-12-2",
+    "S6.3-12-2",
+    "S6.4-12-2",
+    "S6.5-12-2",
+    "S6.6-12-2",
+    "S7.5-12-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "FDA and Regulatory Event Count [TEXT]",
+   "where": "10-K Item 1 and Item 1A; 10-Q Part II Item 1A; 8-K Items 7.01 and 8.01.",
+   "extract": "Each complete response letter, clinical hold, FDA warning letter, product recall or import alert first disclosed in the window. For each, the affected productʼs share of revenue if the filing states it.",
+   "grey": "Never Grey: nothing disclosed means 0.",
+   "ids": [
+    "S4.1-10-2",
+    "S4.2-10-2",
+    "S4.3-10-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Non-GAAP Adjustment Intensity",
+   "where": "8-K Item 2.02 Exhibit 99.1 (earnings release) for each quarter in the TTM window (rule 4.13).",
+   "extract": "Adjusted operating income (or the closest adjusted operating profit measure the company publishes) and GAAP operating income for the same quarters, from the releaseʼs reconciliation table.",
+   "grey": "Not Grey if the company publishes no adjusted measure: the adjustment is 0, labelled ‘No adjusted measure publishedʼ (rule 5.7). Grey ‘Not found in filing dataʼ only if a release exists but its reconciliation cannot be read.",
+   "ids": [
+    "S1.1-06-1",
+    "S1.4-06-1",
+    "S1.6-06-2",
+    "S4.1-06-3",
+    "S8.2-06-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Covenant Waivers and Defaults",
+   "where": "Debt and liquidity note of the 10-K and 10-Q; 8-K Items 1.01 and 2.04.",
+   "extract": "Each covenant waiver, amendment that relaxes a covenant, covenant breach or default disclosed in the window. Ignore routine amendments that only extend maturity.",
+   "grey": "Never Grey: nothing disclosed means 0.",
+   "ids": [
+    "S4.2-09-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Securities Reclassified to Held-to-Maturity [TEXT]",
+   "where": "Securities note of the 10-K and 10-Q (transfers between categories).",
+   "extract": "The amount of securities transferred from available-for-sale to held-to-maturity in the window.",
+   "grey": "Never Grey: no transfer disclosed means 0 (rule 5.7).",
+   "ids": [
+    "S6.1-08-3",
+    "S6.2-08-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Cash Rent Spread on New Leases [TEXT]",
+   "where": "MD&A leasing activity table.",
+   "extract": "Cash rent per square foot or per unit on new and renewed leases signed in the window, and the prior cash rent on the same space.",
+   "grey": "Grey ‘Not found in filing dataʼ if the filing gives only GAAP (straight-line) spreads; show that sentence.",
+   "ids": [
+    "S7.2-03-3"
+   ],
+   "colour": "",
+   "neverGrey": false
+  },
+  {
+   "flag": "Useful-Life Extension",
+   "where": "Property, plant and equipment note and the summary of significant accounting policies; MD&A. Read 10Ks and 10-Qs.",
+   "extract": "Any change in the estimated useful lives of assets: the date it took effect and its stated effect on depreciation (or on pre-tax income) for the period stated. If only the effect on net income is given, divide it by (1 − TTM effective tax rate). The change counts in each year window in which a filing states its effect for a period inside that window. Sanity checks: the effect cannot exceed TTM depreciation, and effect ÷ TTM pre-tax income cannot exceed 50%. If either check fails: Grey ‘Failed data checkʼ, never a colour.",
+   "grey": "Never Grey for lack of a disclosure: no change disclosed = Green (‘None disclosedʼ).",
+   "ids": [
+    "S1.1-04-2",
+    "S1.2-04-2",
+    "S1.3-04-3",
+    "S1.4-04-2",
+    "S1.6-04-2",
+    "S2.3-04-3",
+    "S3.4-04-2",
+    "S4.3-04-3",
+    "S5.2-04-2",
+    "S8.3-04-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Litigation Accruals and Exposure",
+   "where": "Commitments and contingencies note (legal matters) of the 10-K and 10-Q.",
+   "extract": "(a) The total amount accrued for loss contingencies at the yearʼs end date. (b) The range of reasonably possible loss above the accrual. If no accrual is stated, a = 0 (rule 5.7). If the note says the possible loss cannot be estimated, grade on (a) alone and show that sentence.",
+   "grey": "Not Grey once the note has been read. Grey ‘Needs filing textʼ only before the reader runs.",
+   "ids": [
+    "S1.1-11-1",
+    "S1.2-11-2",
+    "S1.3-11-3",
+    "S1.4-11-1",
+    "S1.5-11-2",
+    "S1.6-11-1",
+    "S2.1-11-3",
+    "S2.2-11-3",
+    "S2.3-11-2",
+    "S2.4-11-3",
+    "S2.5-11-3",
+    "S2.6-11-3",
+    "S3.1-11-2",
+    "S3.2-11-1",
+    "S3.3-11-2",
+    "S3.4-11-3",
+    "S3.5-11-2",
+    "S3.6-11-2",
+    "S4.1-11-1",
+    "S4.2-11-3",
+    "S4.3-11-1",
+    "S4.4-11-1",
+    "S4.5-11-1",
+    "S4.6-11-2",
+    "S5.1-11-3",
+    "S5.2-11-2",
+    "S5.3-11-1",
+    "S5.4-11-1",
+    "S5.5-11-1",
+    "S5.6-11-2",
+    "S6.1-11-3",
+    "S6.2-11-3",
+    "S6.3-11-2",
+    "S6.4-11-2",
+    "S6.5-11-2",
+    "S6.6-11-2",
+    "S7.1-12-2",
+    "S7.2-12-2",
+    "S7.3-12-2",
+    "S7.4-12-2",
+    "S7.5-12-2",
+    "S7.6-12-3",
+    "S8.1-11-2",
+    "S8.2-11-2",
+    "S8.3-11-3",
+    "S8.4-11-3",
+    "S8.5-11-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Related-Party Exposure",
+   "where": "Related-party transactions note of the 10-K and 10-Q; ‘Certain Relationships and Related Transactionsʼ (10-K Item 13) if included.",
+   "extract": "Payments to and from related parties in the TTM window, by type.",
+   "grey": "Never Grey: no related-party transactions disclosed means 0.",
+   "ids": [
+    "S1.1-11-3",
+    "S1.2-11-3",
+    "S1.5-11-3",
+    "S3.6-11-3",
+    "S7.1-12-1",
+    "S7.2-12-1",
+    "S7.3-12-1",
+    "S7.4-12-1",
+    "S7.5-12-1",
+    "S7.6-12-2",
+    "S8.2-11-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "External and Related-Party Fee Load",
+   "where": "Related-party note and the management or advisory agreement note.",
+   "extract": "Base management fees, incentive fees and advisory fees paid to an external manager or related parties in the TTM window. Then compute as the formula says.",
+   "grey": "Never Grey: an internally managed company with no such fees means 0.",
+   "ids": [
+    "S6.6-09-2",
+    "S7.4-06-2",
+    "S7.5-06-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Cost-Classification Changes",
+   "where": "Accounting policies note and any ‘change in accountingʼ or ‘reclassificationʼ note; MD&A.",
+   "extract": "Each change in the window in which costs are moved between cost of revenue and operating expenses, and its stated effect on gross margin in percentage points.",
+   "grey": "Never Grey: no change disclosed means 0.",
+   "ids": [
+    "S1.1-06-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Gross-vs-Net Revenue Presentation Change [TEXT]",
+   "where": "Revenue recognition note; accounting policy changes and reclassification notes; MD&A revenue discussion.",
+   "extract": "Each change in the window in which the company starts or stops reporting fees or pass-through costs gross (as principal) instead of net (as agent), and the revenue effect the company states for each.",
+   "grey": "Never Grey: no change disclosed means 0.",
+   "ids": [
+    "S1.6-01-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Sponsor-Bank and Card-Network Events [TEXT]",
+   "where": "10-K Item 1 (Business) and Item 1A; legal proceedings note; 10-Q Part II Items 1 and 1A; 8-K Items 1.01, 1.02 and 8.01.",
+   "extract": "Each enforcement action against a sponsor or partner bank that affects the companyʼs programmes; each termination, non-renewal or forced renegotiation of a sponsor-bank, issuing-bank or card-network agreement; each card-network fine, non-compliance assessment or registration problem. For each fine, its amount.",
+   "grey": "Never Grey: nothing disclosed means 0.",
+   "ids": [
+    "S1.6-11-2"
+   ],
+   "colour": "",
+   "neverGrey": true
+  },
+  {
+   "flag": "Affiliated Fund Mergers [TEXT]",
+   "where": "8-K Items 1.01 and 2.01; merger proxy or registration statement; MD&A.",
+   "extract": "Each merger with a fund run by the same manager announced or completed in the window, and the stated effect on net asset value per share.",
+   "grey": "Never Grey: no merger disclosed means 0.",
+   "ids": [
+    "S6.6-10-3"
+   ],
+   "colour": "",
+   "neverGrey": true
+  }
+ ],
+ "tagMap": [
+  {
+   "input": "Revenues",
+   "tags": "Revenues; RevenueFromContractWithCustomerExcludingAssessedTax; RevenueFromContractWithCustomerIncludingAssessedTax; SalesRevenueNet; RegulatedAndUnregulatedOperatingRevenue",
+   "derive": "Sum of revenue lines on the income statement",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Cost of revenue",
+   "tags": "CostOfRevenue; CostOfGoodsAndServicesSold; CostOfGoodsSold; CostOfServices; CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
+   "derive": "Rule 5.13 (derived cost base)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Gross profit",
+   "tags": "GrossProfit",
+   "derive": "Revenues − Cost of revenue (rules 5.3, 5.13)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Selling and marketing expense",
+   "tags": "SellingAndMarketingExpense; MarketingExpense; MarketingAndAdvertisingExpense; SellingExpense",
+   "derive": "SG&A as a combined line (rule 5.4)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "SG&A",
+   "tags": "SellingGeneralAndAdministrativeExpense",
+   "derive": "Selling and marketing + General and administrative [GeneralAndAdministrativeExpense]; G&A alone if no selling line (rule 5.13)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Research and development expense",
+   "tags": "ResearchAndDevelopmentExpense; ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
+   "derive": "The companyʼs technology, product development or ‘technology and infrastructureʼ line (company tag); Not applicable if none",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Operating income",
+   "tags": "OperatingIncomeLoss",
+   "derive": "One definition only: Pre-tax income + Interest expense − Interest income [InvestmentIncomeInterest] − Gains (losses) on investments and equity securities − Equity-method income. Impairments, restructuring, litigation and every other charge stay in operating income, even if the company books them in an “other deductionsˮ line. Label Derived.",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Non-operating income (expense)",
+   "tags": "NonoperatingIncomeExpense",
+   "derive": "Pre-tax income − Operating income (using the Operating income row above). Do not use a company “other deductionsˮ line that contains impairments or restructuring.",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Pre-tax income",
+   "tags": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest; IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+   "derive": "Net income + Income tax expense",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Income tax expense",
+   "tags": "IncomeTaxExpenseBenefit",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Net income",
+   "tags": "NetIncomeLoss; ProfitLoss; IncomeLossFromContinuingOperations",
+   "derive": "If the company does not report a continuing-operations figure for every period needed, use the total for all periods (rule 5.5)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Interest expense",
+   "tags": "InterestExpense; InterestExpenseNonoperating; InterestExpenseDebt; InterestAndDebtExpense; InterestExpenseNet",
+   "derive": "Cash paid for interest [InterestPaidNet] (rule 5.14); 0 if no debt",
+   "readBeforeZero": "Debt note"
+  },
+  {
+   "input": "Depreciation",
+   "tags": "Depreciation; DepreciationDepletionAndAmortization; DepreciationAndAmortization; DepreciationAmortizationAndAccretionNet; CostDepreciationAmortizationAndDepletion",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Share-based compensation",
+   "tags": "ShareBasedCompensation; AllocatedShareBasedCompensationExpense",
+   "derive": "",
+   "readBeforeZero": "Stock compensation note"
+  },
+  {
+   "input": "Net cash from operating activities",
+   "tags": "NetCashProvidedByUsedInOperatingActivities; NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+   "derive": "If the company does not report a continuing-operations figure for every period needed, use the total for all periods (rule 5.5)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Capital expenditure (gross)",
+   "tags": "PaymentsToAcquirePropertyPlantAndEquipment; PaymentsToAcquireProductiveAssets; PaymentsForCapitalImprovements; PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Payments to acquire intangible assets",
+   "tags": "PaymentsToAcquireIntangibleAssets",
+   "derive": "",
+   "readBeforeZero": "Cash flow statement"
+  },
+  {
+   "input": "Changes in operating assets and liabilities",
+   "tags": "IncreaseDecreaseInOperatingCapital",
+   "derive": "Sum of every IncreaseDecreaseIn… line on the cash flow statement with rule 5.16 signs",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Increase in contract liabilities",
+   "tags": "IncreaseDecreaseInContractWithCustomerLiability; IncreaseDecreaseInDeferredRevenue",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Buybacks",
+   "tags": "PaymentsForRepurchaseOfCommonStock",
+   "derive": "",
+   "readBeforeZero": "Equity note"
+  },
+  {
+   "input": "Dividends paid",
+   "tags": "PaymentsOfDividends; PaymentsOfDividendsCommonStock; PaymentsOfOrdinaryDividends",
+   "derive": "",
+   "readBeforeZero": "Equity note"
+  },
+  {
+   "input": "Acquired in-process R&D expense",
+   "tags": "ResearchAndDevelopmentInProcess; ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff",
+   "derive": "The income statement line for acquired in-process R&D (company tag)",
+   "readBeforeZero": "Income statement; R&D or acquisitions note"
+  },
+  {
+   "input": "Acquisitions",
+   "tags": "PaymentsToAcquireBusinessesNetOfCashAcquired; PaymentsToAcquireBusinessesGross",
+   "derive": "Company tag for a combined line such as ‘acquisitions, net of cash acquired, and purchases of intangible and other assetsʼ (rule 5.4)",
+   "readBeforeZero": "Business combinations note"
+  },
+  {
+   "input": "Accounts receivable, net",
+   "tags": "AccountsReceivableNetCurrent; ReceivablesNetCurrent; AccountsAndOtherReceivablesNetCurrent",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Allowance for credit losses",
+   "tags": "AllowanceForDoubtfulAccountsReceivableCurrent; AccountsReceivableAllowanceForCreditLossCurrent; AccountsReceivableAllowanceForCreditLoss",
+   "derive": "The ‘net of allowance of $Xʼ wording on the balance sheet",
+   "readBeforeZero": "Balance sheet face, receivables note"
+  },
+  {
+   "input": "Contract assets",
+   "tags": "ContractWithCustomerAssetNetCurrent; ContractWithCustomerAssetNet; UnbilledReceivablesCurrent",
+   "derive": "",
+   "readBeforeZero": "Revenue note"
+  },
+  {
+   "input": "Contract liabilities",
+   "tags": "ContractWithCustomerLiability; ContractWithCustomerLiabilityCurrent + ContractWithCustomerLiabilityNoncurrent; DeferredRevenueCurrent + DeferredRevenueNoncurrent",
+   "derive": "",
+   "readBeforeZero": "Revenue note"
+  },
+  {
+   "input": "Remaining performance obligations",
+   "tags": "RevenueRemainingPerformanceObligation",
+   "derive": "",
+   "readBeforeZero": "Revenue note"
+  },
+  {
+   "input": "Inventory, net",
+   "tags": "InventoryNet; InventoryRawMaterialsAndSupplies; PublicUtilitiesInventory; InventoryFinishedGoodsNetOfReserves",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Other assets",
+   "tags": "OtherAssetsCurrent; PrepaidExpenseAndOtherAssetsCurrent; OtherAssetsNoncurrent; OtherAssets",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Total assets",
+   "tags": "Assets",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Current assets / current liabilities",
+   "tags": "AssetsCurrent; LiabilitiesCurrent",
+   "derive": "Not split by Financials and most REITs (rule 5.21)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Total liabilities",
+   "tags": "Liabilities",
+   "derive": "Total assets − Total equity including non-controlling interests",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Stockholdersʼ equity",
+   "tags": "StockholdersEquity; StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Retained earnings",
+   "tags": "RetainedEarningsAccumulatedDeficit",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Cash and cash equivalents",
+   "tags": "CashAndCashEquivalentsAtCarryingValue; CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Short-term investments",
+   "tags": "ShortTermInvestments; MarketableSecuritiesCurrent; AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+   "derive": "0 if not reported (rule 5.7)",
+   "readBeforeZero": "Debt note"
+  },
+  {
+   "input": "Debt maturing within 24 months",
+   "tags": "LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths + LongTermDebtMaturitiesRepaymentsOfPrincipalInYearTwo",
+   "derive": "10-K only (rule 4.11); 0 if no debt",
+   "readBeforeZero": "Debt note"
+  },
+  {
+   "input": "Undrawn committed credit facilities",
+   "tags": "LineOfCreditFacilityRemainingBorrowingCapacity",
+   "derive": "Maximum capacity − amount drawn",
+   "readBeforeZero": "Debt or liquidity note"
+  },
+  {
+   "input": "PP&E, net",
+   "tags": "PropertyPlantAndEquipmentNet; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentNet",
+   "derive": "",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "PP&E, gross",
+   "tags": "PropertyPlantAndEquipmentGross; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization; PublicUtilitiesPropertyPlantAndEquipmentPlantInService",
+   "derive": "PP&E, net + accumulated depreciation [AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment; PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAccumulatedDepreciationAndAmortization]; often 10-K only (rule 4.11)",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Construction in progress",
+   "tags": "ConstructionInProgressGross; PublicUtilitiesPropertyPlantAndEquipmentConstructionWorkInProgress",
+   "derive": "",
+   "readBeforeZero": "PP&E note"
+  },
+  {
+   "input": "Goodwill / intangible assets",
+   "tags": "Goodwill; IntangibleAssetsNetExcludingGoodwill; FiniteLivedIntangibleAssetsNet",
+   "derive": "0 if not reported (rule 5.7)",
+   "readBeforeZero": "Balance sheet"
+  },
+  {
+   "input": "Goodwill impairment",
+   "tags": "GoodwillImpairmentLoss",
+   "derive": "",
+   "readBeforeZero": "Goodwill note"
+  },
+  {
+   "input": "Restructuring and special charges",
+   "tags": "RestructuringCharges; RestructuringCosts; RestructuringAndRelatedCostIncurredCost; AssetImpairmentCharges; ImpairmentOfLongLivedAssetsHeldForUse",
+   "derive": "Amounts stated in text for severance or special charges (rule 5.9)",
+   "readBeforeZero": "Restructuring note; MD&A; income statement"
+  },
+  {
+   "input": "Gains (losses) on investments",
+   "tags": "GainLossOnInvestments; EquitySecuritiesFvNiGainLoss; DebtAndEquitySecuritiesGainLoss; MarketableSecuritiesRealizedGainLoss; GainLossOnSaleOfInvestments",
+   "derive": "Amount stated in the other income note (rule 5.9)",
+   "readBeforeZero": "Other income (expense) note"
+  },
+  {
+   "input": "Foreign currency gains (losses)",
+   "tags": "ForeignCurrencyTransactionGainLossBeforeTax; ForeignCurrencyTransactionGainLossRealized",
+   "derive": "Amount stated in the other income note",
+   "readBeforeZero": "Other income (expense) note"
+  },
+  {
+   "input": "Interest income (on cash and investments)",
+   "tags": "InvestmentIncomeInterest; InvestmentIncomeInterestAndDividend; InterestAndOtherIncome",
+   "derive": "The amount stated as interest income (or interest and dividends income) in the other income (expense) note (rule 5.9)",
+   "readBeforeZero": "Other income (expense) note"
+  },
+  {
+   "input": "Equity-method income",
+   "tags": "IncomeLossFromEquityMethodInvestments",
+   "derive": "The amount stated for equity-method investees in the other income (expense) note or the equity investments note (rule 5.9)",
+   "readBeforeZero": "Equity investments note; other income (expense) note"
+  },
+  {
+   "input": "Operating lease cost",
+   "tags": "OperatingLeaseCost; LeaseCost; OperatingLeaseExpense",
+   "derive": "10-K only (rule 4.11)",
+   "readBeforeZero": "Leases note"
+  },
+  {
+   "input": "Operating lease liabilities",
+   "tags": "OperatingLeaseLiability; OperatingLeaseLiabilityCurrent + OperatingLeaseLiabilityNoncurrent",
+   "derive": "",
+   "readBeforeZero": "Leases note"
+  },
+  {
+   "input": "Pension funded status",
+   "tags": "DefinedBenefitPlanFundedStatusOfPlan",
+   "derive": "Plan assets [DefinedBenefitPlanFairValueOfPlanAssets] − benefit obligation [DefinedBenefitPlanBenefitObligation]; 10-K only",
+   "readBeforeZero": "Pension note"
+  },
+  {
+   "input": "Litigation accrual / possible loss",
+   "tags": "LossContingencyAccrualAtCarryingValue; LossContingencyEstimateOfPossibleLoss",
+   "derive": "Amounts stated in the legal matters note, including settlements",
+   "readBeforeZero": "Commitments and contingencies note"
+  },
+  {
+   "input": "Guarantees (maximum exposure)",
+   "tags": "GuaranteeObligationsMaximumExposure",
+   "derive": "",
+   "readBeforeZero": "Guarantees or commitments note"
+  },
+  {
+   "input": "Valuation allowance change",
+   "tags": "ValuationAllowanceDeferredTaxAssetChangeAmount",
+   "derive": "Change in DeferredTaxAssetsValuationAllowance; 10-K only",
+   "readBeforeZero": "Income taxes note"
+  },
+  {
+   "input": "Contingent consideration change",
+   "tags": "BusinessCombinationContingentConsiderationArrangementsChangeInAmountOfContingentConsiderationLiability1",
+   "derive": "",
+   "readBeforeZero": "Fair value note; business combinations note"
+  },
+  {
+   "input": "Related-party payments",
+   "tags": "RelatedPartyTransactionExpensesFromTransactionsWithRelatedParty; RelatedPartyTransactionAmountsOfTransaction",
+   "derive": "",
+   "readBeforeZero": "Related-party note"
+  },
+  {
+   "input": "Diluted weighted-average shares",
+   "tags": "WeightedAverageNumberOfDilutedSharesOutstanding",
+   "derive": "Rule 4.10 for quarter-ends",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Comparable sales growth",
+   "tags": "(text, MD&A)",
+   "derive": "Not reported: see Flag Library column R",
+   "readBeforeZero": "MD&A"
+  },
+  {
+   "input": "Payment volume (GPV, TPV or GTV)",
+   "tags": "None: a key metric reported in MD&A, not a financial-statement tag",
+   "derive": "Grey ‘Needs filing textʼ",
+   "readBeforeZero": "MD&A key metrics table for each quarter in the TTM window"
+  },
+  {
+   "input": "Payments (transaction-based) revenue",
+   "tags": "Company tags; or RevenueFromContractWithCustomerExcludingAssessedTax split by product or service in the revenue note",
+   "derive": "Total revenues, labelled ‘Total revenue basisʼ",
+   "readBeforeZero": "Revenue disaggregation note"
+  },
+  {
+   "input": "Settlement assets and funds held for customers",
+   "tags": "Company tags (rule 5.1); restricted cash held for customers",
+   "derive": "Not applicable if the company holds no customer funds (rule 5.8)",
+   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note"
+  },
+  {
+   "input": "Settlement obligations and funds payable to customers",
+   "tags": "Company tags (rule 5.1); customer deposits",
+   "derive": "Not applicable if the company holds no customer funds (rule 5.8)",
+   "readBeforeZero": "Balance sheet; settlement or funds-held-for-customers note"
+  },
+  {
+   "input": "Transaction losses",
+   "tags": "Company tags; ProvisionForDoubtfulAccounts; ProvisionForLoanLeaseAndOtherLosses",
+   "derive": "0 after reading the note (rule 5.7)",
+   "readBeforeZero": "Income statement; MD&A discussion of transaction and credit losses"
+  },
+  {
+   "input": "Hardware revenue and hardware cost of revenue",
+   "tags": "Revenue and cost tags split by product or service in the revenue note",
+   "derive": "Not applicable if the company sells no hardware (rule 5.8)",
+   "readBeforeZero": "Revenue note; income statement"
+  },
+  {
+   "input": "Capitalised software development costs",
+   "tags": "PaymentsToDevelopSoftware",
+   "derive": "0 after reading the note (rule 5.7)",
+   "readBeforeZero": "Property and equipment or intangible assets note"
+  },
+  {
+   "input": "Interest income on customer funds",
+   "tags": "Company tags; otherwise total interest income, labelled ‘All interest incomeʼ",
+   "derive": "0 after reading the note (rule 5.7)",
+   "readBeforeZero": "Revenue note; interest income note; MD&A"
+  },
+  {
+   "input": "Crypto and digital-asset gains (losses)",
+   "tags": "The crypto asset gain (loss) line on the income statement (company or standard tag)",
+   "derive": "Not applicable if no crypto assets are held (rule 5.8)",
+   "readBeforeZero": "Crypto or digital assets note"
+  },
+  {
+   "input": "Operations and maintenance expense (utilities)",
+   "tags": "UtilitiesOperatingExpenseMaintenanceAndOperations; company tags",
+   "derive": "Operating expenses − Depreciation and amortisation − Taxes other than income taxes − Fuel and purchased power, labelled ‘Derived O&Mʼ",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Total investment income (BDCs)",
+   "tags": "GrossInvestmentIncomeOperating; company tags",
+   "derive": "Sum of interest, dividend and fee income lines",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Net investment income (BDCs)",
+   "tags": "NetInvestmentIncome; company tags",
+   "derive": "Total investment income − Total expenses (after waivers) − Excise and income taxes",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Net asset value per share (BDCs)",
+   "tags": "NetAssetValuePerShare",
+   "derive": "Net assets ÷ shares outstanding",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Net realised gains (losses) (BDCs)",
+   "tags": "RealizedInvestmentGainsLosses; company tags",
+   "derive": "Statement of operations line",
+   "readBeforeZero": ""
+  },
+  {
+   "input": "Non-accrual investments (BDCs)",
+   "tags": "None: reported in MD&A",
+   "derive": "Grey ‘Needs filing textʼ",
+   "readBeforeZero": "MD&A portfolio quality section"
+  },
+  {
+   "input": "Unfunded commitments to portfolio companies",
+   "tags": "Company tags",
+   "derive": "0 after reading the note (rule 5.7)",
+   "readBeforeZero": "Commitments and contingencies note"
+  }
+ ],
+ "publicWording": [
+  {
+   "area": "C.1 Names of results",
+   "rule": "Call every result a ‘signalʼ or ‘screenʼ. Never use: fraud, manipulator, cooking the books, scam, unsafe, will fail, buy, sell, avoid.",
+   "example": "Say: ‘Receivables grew faster than revenue (signal: Yellow)ʼ. Do not say: ‘This company is inflating salesʼ."
+  },
+  {
+   "area": "C.2 Colours",
+   "rule": "Red: the figure is past the default Red limit, a concern worth pointing out to the user. Yellow: the figure is between the default Green and Red limits, or it is still Green but has moved toward Red two years running (rule 6.3), so keep watching. Green: the figure is within the default Green limit; the Flag Library column ‘What Green tells the userʼ says what that means. The colours compare a measured figure with default thresholds; they do not describe honesty or value.",
+   "example": "‘Red: the figure is above the 30% default threshold.ʼ"
+  },
+  {
+   "area": "C.3 Every flag shows its facts",
+   "rule": "Each flag must display: the figures used, the formula, the filing type and period they came from, and the threshold crossed.",
+   "example": "‘Operating cash flow ÷ net income = 0.62. Source: 10-K for the year ended 31 Dec 2025. Red threshold: below 0.70.ʼ"
+  },
+  {
+   "area": "C.4 Model scores",
+   "rule": "Show the model names plainly. Beneish appears as ‘Earnings-quality model scoreʼ and Altman as ‘Financial-distress model scoreʼ. Say they are statistical estimates.",
+   "example": "‘Earnings-quality model score (Beneish M-Score): −1.5, above the −1.78 reference line.ʼ"
+  },
+  {
+   "area": "C.5 Health score",
+   "rule": "State it is a summary of how many flags crossed default thresholds, not a rating, grade or opinion on the company. Show the coverage, the period each year covers and any applied cap. Below the coverage line, show ‘Low coverageʼ instead of a label.",
+   "example": "‘Health score 62 (Watch), Year 3: TTM to 30 Sep 2026. 31 of 31 flags graded.ʼ"
+  },
+  {
+   "area": "C.6 No advice",
+   "rule": "Do not recommend or discourage any trade. Do not give price targets, valuation or ‘qualityʼ rankings. Put a notice near every score.",
+   "example": "‘Information only. Not investment advice.ʼ"
+  },
+  {
+   "area": "C.7 Event flags",
+   "rule": "For restatement, going-concern, material-weakness and regulatory flags, quote the filing sentence and link to the filing. Do not paraphrase beyond what the filing says.",
+   "example": "‘Auditorʼs report states: “substantial doubt about the Companyʼs ability to continue as a going concernˮ.ʼ"
+  },
+  {
+   "area": "C.8 Grey flags",
+   "rule": "Show Grey as ‘not assessable from the filingʼ with its reason and the missing input. Show Not applicable separately as ‘does not apply to this businessʼ. ‘None reported (5 years)ʼ is a graded result and is shown with its colour. Never show a missing input as Green or Red.",
+   "example": "‘Grey: not found in filing data (gross PP&E).ʼ ‘Not applicable: no inventory.ʼ"
+  },
+  {
+   "area": "C.9 Thresholds",
+   "rule": "State that thresholds are defaults chosen by the site and that users may change them. When a user changes a threshold, show ‘Custom thresholdsʼ on the result.",
+   "example": "‘Default thresholds. You can edit them.ʼ"
+  },
+  {
+   "area": "C.10 Data freshness",
+   "rule": "Show the date of the latest filing used and the date the report was generated. Re-run after each new 10K or 10-Q.",
+   "example": "‘Latest filing: 10-Q for quarter ended 30 Sep 2026. Generated 24 Nov 2026.ʼ"
+  },
+  {
+   "area": "C.11 Period labels",
+   "rule": "Label each year with its end date and basis. A value that uses 10-K-only data says which 10-K. A value built by a fallback formula says ‘Derivedʼ.",
+   "example": "‘Year 3: TTM to 30 Sep 2026. Near-term debt includes FY2025 10-K data.ʼ"
+  },
+  {
+   "area": "C.12 Errors",
+   "rule": "Provide a visible way for any company or user to report an error. Log the report, check it against the filing, correct the data and show the correction date.",
+   "example": "‘Report an errorʼ link on every report."
+  },
+  {
+   "area": "C.13 Required notice on every page",
+   "rule": "Information is drawn only from public SEC filings and is provided for general information. It is a screen based on calculated ratios and default thresholds, not an accusation, opinion on any companyʼs conduct, or investment advice. Figures can be wrong because of data extraction. Check the filing.",
+   "example": "Place in the footer of the site and again on each report."
+  },
+  {
+   "area": "C.14 Before launch",
+   "rule": "Terms of use and a privacy notice are needed. Have a lawyer in the US and in Malaysia review this wording and the notice. Keep a record of how each score is calculated.",
+   "example": ""
+  }
+ ]
+}

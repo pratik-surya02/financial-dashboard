@@ -88,7 +88,7 @@
       <div>
         <h4 style="margin-bottom:6px">${e(F.pl(y))}</h4>
         <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${F.sig(r.status)}${r.value != null ? `<b>${F.val(r.value, r.unit)}</b>` : ''}</div>
-        ${r.status === 'NA' ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)} It is left out of the score and of coverage.</p>` : r.status === 'GREY' ? `<p class="sm" style="margin:0 0 8px"><b>Not assessable from the filing.</b> ${e(r.detail)}</p>` : r.detail ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)}</p>` : ''}
+        ${r.status === 'NA' ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)} It is left out of the score and of coverage.</p>` : r.status === 'GREY' ? `<p class="sm" style="margin:0 0 8px"><b>Not assessable from the filing.</b> ${e(r.detail)}${r.gap ? ` <span class="mono">[${e(r.gap.code)}]</span><br><span class="sm">Checked: ${e((r.gap.places || []).join('; '))}</span>` : ''}</p>` : r.detail ? `<p class="sm" style="margin:0 0 8px">${e(r.detail)}</p>` : ''}${r.confidence ? `<p class="sm" style="margin:0 0 8px">Data confidence: <b>${e(r.confidence)}</b> ${r.confidence === 'A' ? '(XBRL tag for the exact period)' : r.confidence === 'B' ? '(read from filing text with a quote, or derived from tagged parts)' : '(10-K figure carried into a quarter window, or a fallback formula)'}</p>` : ''}
         ${r.trend ? `<p class="sm" style="margin:0 0 8px">${e(r.trend)}</p>` : ''}
         ${(r.notes || []).map(n => `<span class="note-pill">${e(n)}</span>`).join('')}
         ${r.quote ? `<blockquote class="quote">${e(r.quote)}</blockquote>` : ''}

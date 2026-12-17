@@ -41,7 +41,7 @@ def provider():
     return None, None, None
 CACHE = sec.CACHE_DIR / "textai"
 CACHE.mkdir(parents=True, exist_ok=True)
-VERSION = "t3"
+VERSION = "t4"
 
 # Text Flag Rules sheet → which flags each rule governs (matched on the flag's [TEXT] description)
 RULE_KEYS = [
@@ -221,6 +221,17 @@ Rules:
    disclosure (quote that row, with the | separators as given), and a statement that there were none is an answer (value 0).
 4. Hypothetical or risk-factor language ("may", "could") is not an event.
 5. Count only events first disclosed in this window when the rule counts events.
+5a. Definitions register (Agent Pack Part E, Active rows) — apply exactly:
+   D-01 A government action makes a flag Red on its own ONLY if it is (a) a lawsuit or administrative enforcement
+        proceeding filed by a US federal or state agency, (b) a consent order, cease-and-desist or formal supervisory
+        agreement, or (c) a fine or settlement of 0.1% or more of TTM operating income. Smaller fines count as one event.
+   D-02 "Not material" / "immaterial" with no amount = 0, labelled "Not material per filing", with the quote.
+   D-08 No adjusted operating income but adjusted pre-tax income published: compare pre-tax with pre-tax ("Pre-tax basis").
+   D-09 Related-party flags measure amounts PAID to related parties; amounts received are context only.
+   D-10 Tax-authority notices of proposed adjustment and tax/customs disputes count as one event each, never Red alone.
+   D-11 Fines and decisions by non-US regulators count as events; the automatic Red applies only to US agencies (D-01).
+   Exhibits that are contracts, merger agreements, credit agreements, indentures (EX-1, EX-2, EX-4, EX-10) or EX-97 are
+   never sources for events. Set "status":"R" only when a Red condition above is met, and name it in "calc".
 6. Give "value" in the unit the thresholds use (percent as a number like 12.5, counts as integers, $ in millions).
    Use the company figures provided for denominators when the formula needs them, and show the arithmetic in "calc".
 7. Answer with JSON only: {"flags":[{"id":..., "found":true|false, "value":number|null, "unit":"%|count|$M|x|days|pp|text",

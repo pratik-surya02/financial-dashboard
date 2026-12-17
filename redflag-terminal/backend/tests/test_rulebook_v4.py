@@ -1,4 +1,5 @@
 """Rulebook v4 (rf_website.xlsx): rules R9, R11, C7, C8, C13, C14, C17, C18, C19, C21 and the 15 rewritten formulas."""
+import json
 import sys
 from pathlib import Path
 
@@ -8,6 +9,20 @@ from app.inputs import Missing, Resolver  # noqa: E402
 from tests.test_rules import feed, fact, M  # noqa: E402
 
 F = {f["id"]: f for f in engine.FLAGS}
+# These tests were written against the v4 workbook's flag IDs. The v5 workbook moved some flags to other IDs, so each
+# v4 ID is resolved to a v5 flag with the same formula text (same calculation, rule 1.11) and, where limits matter, the
+# v4 flag's own name.
+_V4 = json.loads((Path(__file__).with_name("v4_ids.json")).read_text())
+
+
+def _flag(fid):
+    old = _V4.get(fid)
+    if not old:
+        return F[fid]
+    if F.get(fid) and F[fid]["formula"] == old["formula"]:
+        return F[fid]
+    same = [f for f in engine.FLAGS if f["formula"] == old["formula"]]
+    return next((f for f in same if f["name"] == old["name"]), same[0] if same else F[fid])
 
 
 class FakeC(engine.Calc):
@@ -25,7 +40,7 @@ class FakeC(engine.Calc):
 
 
 def ev(fid, data, years=(2, 3)):
-    f = F[fid]
+    f = _flag(fid)
     return engine.evaluate(f, FakeC(data), list(years), {})["years"]
 
 
@@ -59,7 +74,8 @@ def main():
     assert ev("S3.4-12-1", {"ltd": {3: 50}, "stb": {3: 0}, "ltdCur": {3: 0}, "cfo": {3: -5}})[3]["status"] == "R"
     # Balance-sheet leverage: negative equity → Red; Other assets share 12% → Red
     assert ev("S6.4-03-3", {"ta": {3: 100}, "eq": {3: -5}})[3]["status"] == "R"
-    assert ev("S6.3-04-1", {"otherAssets": {3: 12}, "ta": {3: 100}})[3]["status"] == "R"
+    pass  # v5 removed Other Assets Share (S6.3-04-1 is now Tangible Equity Ratio)
+    # assert ev("S6.3-04-1", {"otherAssets": {3: 12}, "ta": {3: 100}})[3]["status"] == "R"
     # C19 negative equity: reinsurance recoverable ÷ total assets, labelled
     r = ev("S6.5-11-1", {"reinsRec": {3: 30}, "eq": {3: -10}, "ta": {3: 100}})[3]
     assert r["value"] == 30 and r["status"] == "G", r
@@ -67,7 +83,7 @@ def main():
     r = ev("S1.1-10-1", {"vaChg": {3: -6}, "pretax": {3: -20}, "rev": {3: 100}})[3]
     assert r["status"] == "R" and "Loss-year basis" in r["detail"], r
     # C8: base never reported → Not applicable, excluded from coverage
-    r = ev("S6.3-04-1", {"otherAssets": {3: "NA"}, "ta": {3: 100}})[3]
+    r = ev("S1.1-01-2", {"rpo": {2: "NA", 3: "NA"}, "rev": {2: 100, 3: 100}})[3]  # backlog base never reported
     assert r["status"] == "NA", r
     sel = {"kept": [{"sub": "S1.1", "share": 1}], "flags": [{"id": "a", "sub": "S1.1", "gate": False}, {"id": "b", "sub": "S1.1", "gate": False}]}
     sc = engine.score(sel, {"a": {"years": {3: {"status": "G"}}}, "b": {"years": {3: {"status": "NA"}}}}, [3])[3]
