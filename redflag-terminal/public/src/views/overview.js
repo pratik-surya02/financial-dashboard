@@ -33,7 +33,12 @@
       <div class="stack">
         <section class="sheet"><div class="sheet-h"><h3>Summary</h3></div><div class="sheet-b"><ul style="margin:0;padding-left:18px;display:grid;gap:8px">${summary.map(b => `<li>${b}</li>`).join('')}</ul></div></section>
         <section class="sheet"><div class="sheet-h"><h3>Not assessable from the filing</h3><span class="xs mute">${d.scores[y].counts.GREY} Grey in this year</span></div>
-          ${greys.length ? `<table class="t"><tbody>${greys.map(([k, n]) => `<tr class="click" data-greyreason="${e(k)}"><td>${e(k)}</td><td class="r"><b>${n}</b></td></tr>`).join('')}</tbody></table>
+          ${greys.length ? `<table class="t"><tbody>${greys.map(([k, n]) => `<tr class="click" data-greyreason="${e(k)}"><td>${e(k)}</td><td class="r"><b>${n}</b></td></tr>` +
+            d.flags.filter(x => x.results[y].status === 'GREY' && (F.GREY_REASON[x.results[y].reason] || 'Other') === k).map(x => {
+              const r = x.results[y];
+              return `<tr class="click" data-flag="${x.id}"><td colspan="2" class="xs" style="padding-left:22px"><b>${e(F.publicName(x.name))}</b> <span class="mute">(${e(x.sub)})</span><br>
+                <span class="mute">Missing: ${e(r.input || (r.gap && r.gap.input) || 'see flag')}${r.gap && r.gap.places ? ` — checked ${e(r.gap.places.slice(0, 3).join('; '))}` : ''}</span></td></tr>`;
+            }).join('')).join('')}</tbody></table>
           <div class="sheet-b xs mute">Grey flags get no points and do not lower the score. Each one lists the input that was missing.</div>` : '<div class="empty">Every selected flag was graded.</div>'}</section>
         <section class="sheet"><div class="sheet-h"><h3>Share price</h3><a class="xs" href="https://finance.yahoo.com/quote/${encodeURIComponent(d.ticker)}" target="_blank" rel="noopener">Open on Yahoo Finance</a></div>
           <div class="sheet-b"><div id="tv-chart"></div></div></section>
