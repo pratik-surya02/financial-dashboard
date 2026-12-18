@@ -40,7 +40,7 @@ class AnalyzeRequest(BaseModel):
     deadline: int | None = None  # seconds the AI reader may use before returning what it has (diagnostics)
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
-LOCK_VERSION = "v5c"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+LOCK_VERSION = "v5d"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
 
 
 class SignupRequest(BaseModel):
@@ -426,6 +426,13 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
                 needs.setdefault(y, [])
                 if k not in needs[y] and len(needs[y]) < 30:
                     needs[y].append(k)
+            # Rule 5.7: an item counted as 0 because no tag reported it must be read for (8-Ks, notes) before the 0 stands
+            for fig in r_.get("figures") or []:
+                zk = fig.get("key")
+                if fig.get("zero") and zk in engine.INPUTS and zk not in NEVER_FROM_TEXT:
+                    needs.setdefault(y, [])
+                    if zk not in needs[y] and len(needs[y]) < 30:
+                        needs[y].append(zk)
     labels = {k: (engine.INPUTS[k].label, engine.INPUTS[k].kind) for ks in needs.values() for k in ks}
     where = {k: READ_BEFORE_ZERO.get(k, "") or engine.INPUTS[k].scope for k in labels}
 
@@ -472,8 +479,10 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
                                           g.get("asOf") or R.end_of.get(y, ""), f"Read from filing text (rule C9): “{g['quote']}”" + (" (fiscal-year figure)" if g.get("annual") else ""))
         for k in [k for k in R._cache if k and k[0] == "v"]:
             del R._cache[k]
+        got_keys = {k for (k, _y) in got}
         for fid in list(results):
-            if any(results[fid]["years"][y]["status"] == "GREY" for y in years):
+            used_zero = any(fg.get("zero") and fg.get("key") in got_keys for y in years for fg in (results[fid]["years"][y].get("figures") or []))
+            if used_zero or any(results[fid]["years"][y]["status"] == "GREY" for y in years):
                 f = next(x for x in sel["flags"] if x["id"] == fid)
                 results[fid] = engine.evaluate(f, C, years, text_results, thresholds.get(fid))
     if needs:
@@ -482,15 +491,44 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         results[f["id"]] = engine.evaluate(f, C, years, text_results, thresholds.get(f["id"]))
     # Rule C8 after the text has been read: an input still missing that has never appeared in five years of filings
     # (XBRL or text) means the item does not exist for this company → Not applicable, not Grey.
+    # Rule 5.7 point 4 / rule 5.8 (strict), after the text has been read: an item that has not appeared in five years of
+    # filings (data or text) counts as 0, labelled "None reported (5 years)", and the flag is graded. Only when that item
+    # is the bottom of the ratio or the base the flag tests (the 0 leaves nothing to measure against) is the flag Not
+    # applicable (case a). Items that cannot be zero (rule 5.2) stay Grey.
     reader_on = mode == "full"
+    zero_keys = set()
     for fid, res_ in results.items():
         for y in years:
             r_ = res_["years"][y]
             k = r_.get("inputKey")
             if (reader_on and r_["status"] == "GREY" and r_.get("reason") == "notfound" and k in engine.INPUTS and k not in CORE
                     and not R.appeared_recently(k) and not any((k, yy) in R.text_values for yy in years)):
-                res_["years"][y] = {"status": "NA", "reason": "na", "input": r_.get("input"), "inputKey": k,
-                                    "detail": f"Not applicable: {r_.get('input')} has not appeared in the last five years of filings, in the data or in the text read (rule C8)."}
+                zero_keys.add(k)
+    if zero_keys:
+        for k in zero_keys:
+            for yy in R.years:
+                R._cache[("v", k, yy)] = Value(0.0, "None reported (5 years)", False, [], "", "", R.end_of.get(yy, ""),
+                                               f"None reported (5 years): {engine.INPUTS[k].label} has not appeared in any filing in the last five years, "
+                                               f"in the data or in the text read ({READ_BEFORE_ZERO.get(k) or engine.INPUTS[k].scope}) — counts as 0 (rule 5.7)", zero=True)
+        for fid in list(results):
+            if not any(results[fid]["years"][y].get("inputKey") in zero_keys and results[fid]["years"][y]["status"] == "GREY" for y in years):
+                continue
+            f = next(x for x in sel["flags"] if x["id"] == fid)
+            old = results[fid]
+            new = engine.evaluate(f, C, years, text_results, thresholds.get(fid))
+            for y in years:
+                o, n_ = old["years"][y], new["years"][y]
+                k = o.get("inputKey")
+                if not (o["status"] == "GREY" and k in zero_keys):
+                    new["years"][y] = o
+                elif n_["status"] in ("G", "Y", "R"):
+                    n_.setdefault("notes", []).append("None reported (5 years) — counted as 0 (rule 5.7)")
+                else:  # the 0 is the bottom or the base: nothing to measure against
+                    new["years"][y] = {"status": "NA", "reason": "na", "input": o.get("input"), "inputKey": k,
+                                       "detail": f"Not applicable (rule 5.8 a): {o.get('input')} — the item this flag is measured against — "
+                                                 f"has not appeared in any filing in the last five years. Checked: tagged data, financial "
+                                                 f"statements, {READ_BEFORE_ZERO.get(k) or engine.INPUTS[k].scope}, and the filing text."}
+            results[fid] = new
     scores = engine.score(sel, results, years, year_shares)
 
     # ---- Financial table (every value carries its tag or 'Derived') ----

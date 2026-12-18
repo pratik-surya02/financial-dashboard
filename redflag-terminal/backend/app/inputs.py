@@ -392,7 +392,7 @@ inp("profitLoss", "Net income incl. NCI", "flow", "IS", ["ProfitLoss"])
 TAGMAP_KEYS = {
     "Revenues": "rev", "Cost of revenue": "cogs", "Gross profit": "gp", "Selling and marketing expense": "sm", "SG&A": "sga",
     "Research and development expense": "rnd", "Operating income": "ebit", "Non-operating income (expense)": "nonop",
-    "Pre-tax income": "pretax", "Income tax expense": "tax", "Net income": "ni", "Interest expense": "intexp", "Depreciation": "da",
+    "Pre-tax income": "pretax", "Income tax expense": "tax", "Net income": "ni", "Interest expense": "intexp", "Depreciation": "dep",
     "Share-based compensation": "sbc", "Net cash from operating activities": "cfo", "Capital expenditure (gross)": "capex",
     "Payments to acquire intangible assets": "capIntang", "Changes in operating assets and liabilities": "dwcRaw",
     "Increase in contract liabilities": "dcl", "Buybacks": "buyb", "Dividends paid": "div", "Acquired in-process R&D expense": "iprdExp",
@@ -401,7 +401,7 @@ TAGMAP_KEYS = {
     "Total assets": "ta", "Total liabilities": "tl", "Stockholders' equity": "eq", "Retained earnings": "re", "Cash and cash equivalents": "cash",
     "Short-term investments": "sti", "Undrawn committed credit facilities": "undrawn", "PP&E, net": "ppe", "PP&E, gross": "ppeg",
     "Construction in progress": "cip", "Goodwill impairment": "gwImpair", "Restructuring and special charges": "restr",
-    "Gains (losses) on investments": "invGains", "Foreign currency gains (losses)": "fx", "Equity-method income": "eqInc",
+    "Gains (losses) on investments": "invGains", "Foreign currency gains (losses)": "fx", "Equity-method income": "eqMethodInc",
     "Operating lease cost": "leaseCost", "Operating lease liabilities": "leaseLiab", "Pension funded status": "pensionFunded",
     "Litigation accrual / possible loss": "lossAcc", "Guarantees (maximum exposure)": "guarantees", "Valuation allowance change": "vaChg",
     "Contingent consideration change": "contingentChg", "Related-party payments": "relParty", "Diluted weighted-average shares": "dil",
@@ -437,9 +437,12 @@ def _apply_tag_map():
             unmapped.append(name)
             continue
         if name in TAGMAP_MULTI:
+            per_key = {}
             for tag, key in TAGMAP_MULTI[name].items():
-                if key in INPUTS and tag not in INPUTS[key].tags:
-                    INPUTS[key].tags.insert(0, tag)
+                per_key.setdefault(key, []).append(tag)
+            for key, tags in per_key.items():
+                if key in INPUTS:  # Appendix B tags are the main tags, in their order, tried before any other version
+                    INPUTS[key].tags[:] = tags + [t for t in INPUTS[key].tags if t not in tags]
             continue
         key = TAGMAP_KEYS[name]
         if not key or key not in INPUTS:
@@ -456,6 +459,10 @@ def _apply_tag_map():
 TAGMAP_UNMAPPED = _apply_tag_map()
 # Definitions D-07 (ranks above the rulebook's Appendix B order): bank revenue = net interest income + non-interest income,
 # which is what RevenuesNetOfInterestExpense carries; only financial companies report that tag.
+# Depreciation AND amortisation (EBITDA, FFO, capex ÷ D&A) has its own main tags, named in the workbook formulas
+# ([DepreciationDepletionAndAmortization]); the Appendix B "Depreciation" row (Depreciation first) is depreciation of PP&E.
+INPUTS["da"].tags[:] = ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet",
+                        "CostDepreciationAmortizationAndDepletion"]
 INPUTS["rev"].tags[:] = ["RevenuesNetOfInterestExpense"] + [t for t in INPUTS["rev"].tags if t != "RevenuesNetOfInterestExpense"]
 
 # Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
@@ -892,7 +899,7 @@ class Resolver:
                 res = Value(0.0, "No debt", False, [], "", "", end, "No debt and no interest line: interest = 0 (rule C14)", zero=True)
             if res is None and name in EVENT:  # rule C7
                 if self.appeared_recently(name):
-                    res = Value(0.0, "Not reported", False, [], "", "", end, "Not reported this period — counts as 0 (rule C7)", zero=True)
+                    res = Value(0.0, "None reported", False, [], "", "", end, "None reported this period — counts as 0 (rule 5.7); the filing text is read for it in the full report", zero=True)
                 else:
                     res = Value(0.0, "None reported (5 years)", False, [], "", "", end, "None reported (5 years): counts as 0 (rule C7)", zero=True)
         return res

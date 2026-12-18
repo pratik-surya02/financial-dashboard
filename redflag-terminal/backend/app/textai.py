@@ -87,12 +87,16 @@ def _doc_text(cik, f, doc=None, cap=1_500_000):
     return html_to_text(raw)[:cap]
 
 
-def _exhibit_991(cik, f):
-    """Exhibit 99.1 of an 8-K (the earnings release for Item 2.02)."""
+def _exhibit(cik, f, pat, cap=300_000):
     acc = f["accessionNumber"].replace("-", "")
     idx = json.loads(sec._get(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/index.json", ttl=60 * 86400))
-    names = [i["name"] for i in idx.get("directory", {}).get("item", []) if re.search(r"ex[-_]?99", i["name"], re.I) and i["name"].lower().endswith((".htm", ".html"))]
-    return _doc_text(cik, f, sorted(names)[0], cap=300_000) if names else ""
+    names = [i["name"] for i in idx.get("directory", {}).get("item", []) if re.search(pat, i["name"], re.I) and i["name"].lower().endswith((".htm", ".html"))]
+    return _doc_text(cik, f, sorted(names)[0], cap=cap) if names else ""
+
+
+def _exhibit_991(cik, f):
+    """Exhibit 99.1 of an 8-K (the earnings release for Item 2.02)."""
+    return _exhibit(cik, f, r"ex[-_]?99")
 
 
 def filings_list(sub):
@@ -396,6 +400,7 @@ def read(cik, ticker, sub, years, period_ends, flags, specs, text_rules, fin, gr
 
     need_991 = any("Non-GAAP" in (rule_of(f["id"], rules_by_id) or {}).get("flag", "") or _rule_for(specs[f["id"]].what) == "c06.nongaap" for f in flags)
     progress.mark(f"AI reader: fetching filings ({sum(1 for _ in years)} windows)")
+    need_991 = need_991 or bool(needs)  # amounts for inputs (impairments, restructuring…) are often only in the earnings release
     all_jobs, texts = gather(cik, sub, years, period_ends, need_991)
     progress.mark(f"AI reader: {sum(len(v) for v in all_jobs.values())} documents fetched")
     t_fetch = time.time() - t0
@@ -639,7 +644,11 @@ def gather(cik, sub, years, period_ends, need_991=False):
         if tenq:
             jobs.append(("10-Q", tenq, None))
         keep = [f for f in eightk if set((f.get("items") or "").split(",")) - {"9.01", "2.02", "7.01", "5.07", ""}]
-        for f in keep[:8]:
+        # Event 8-Ks first (agreements, acquisitions, impairments, restructuring, auditor, officers), then the rest;
+        # up to 20 a window, so a company that files many 8-Ks still has every event 8-K read.
+        prio = ("4.01", "4.02", "2.05", "2.06", "1.01", "1.02", "2.01", "2.03", "2.04", "3.01", "5.02", "1.05", "8.01")
+        keep.sort(key=lambda f: min((prio.index(i.strip()) for i in (f.get("items") or "").split(",") if i.strip() in prio), default=99))
+        for f in keep[:20]:
             jobs.append(("8-K", f, None))
         if need_991:
             er = [f for f in eightk if "2.02" in (f.get("items") or "")]
@@ -656,6 +665,18 @@ def gather(cik, sub, years, period_ends, need_991=False):
             try:
                 t1 = time.time()
                 t = _exhibit_991(cik, f) if kind == "991" else _doc_text(cik, f, cap=300_000 if label == "8-K" else 1_500_000)
+                if label == "10-K" and not re.search(r"item\s*8\.?\s*financial statements", t[200000:] if len(t) > 400000 else t, re.I):
+                    # some companies (many banks) file the annual report itself as Exhibit 13: read it too
+                    try:
+                        t = t + "\n\n[Exhibit 13]\n" + (_exhibit(cik, f, r"ex[-_]?13", cap=1_500_000) or "")
+                    except Exception:
+                        pass
+                if label == "8-K" and kind != "991" and len(t) < 8000:
+                    # a short 8-K cover usually puts the amounts in its press-release exhibit: read that too
+                    try:
+                        t = t + "\n\n[Exhibit 99.1]\n" + (_exhibit_991(cik, f) or "")
+                    except Exception:
+                        pass
                 _TEXTS[k] = _strip_risk(t) if label in ("10-K", "10-Q") else t
                 progress.mark(f"read {label} {f['filingDate']} in {time.time() - t1:.1f}s ({len(t) // 1000}k chars)")
                 return

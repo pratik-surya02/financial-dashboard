@@ -358,8 +358,11 @@ def apply_trend_rule(flag, spec, res, years):
     """Rule D3: Year 3 Green that moved toward Red in both steps by at least setting 9 × the Yellow band → Yellow."""
     if spec is None or spec.kind != "calc" or len(years) < 3 or spec.test != "L":
         return
-    if re.search(r"Test:|% change|change vs prior|relative change|growth|Change in|Change vs", flag.get("formula") or "", re.I):
-        return  # rule D3: the graded value already measures movement
+    # Rule 6.3 exclusions, exactly as written: the graded value is already a change ("Test: change", "relative change",
+    # "% change") or growth vs growth. Every other single-direction level flag is covered.
+    if re.search(r"Test:\s*(relative |absolute )?change|% change|relative change|change in (days|percentage points|pp|basis points)|"
+                 r"growth[^.;]*\b(vs|minus|−|-)\b[^.;]*growth|^\s*change\b", flag.get("formula") or "", re.I):
+        return
     tb = _trend_band(flag)
     trig = SET.get("trendTrigger", 0.5)
     if not tb or trig is None or trig >= 99:
@@ -373,7 +376,7 @@ def apply_trend_rule(flag, spec, res, years):
     if toward(v1, v2) and toward(v2, v3) and abs(v3 - v1) >= trig * width:
         res[years[-1]]["status"] = "Y"
         res[years[-1]]["trend"] = (f"Moving toward Red: moved {abs(v3 - v1):.2f} toward the Red limit over Year 1 to Year 3 "
-                                    f"(trigger {trig:g} × band {width:g} = {trig * width:.2f}; rule D3)")
+                                    f"(trigger {trig:g} × band {width:g} = {trig * width:.2f}; rule 6.3)")
 
 
 def _notes(C):
@@ -385,7 +388,7 @@ def _notes(C):
     if any(v.derived for v in C.used.values()):
         out.append("Derived" + (" (residual)" if any(v.method.startswith("Derived (residual)") for v in C.used.values()) else ""))
     if any(getattr(v, "zero", False) for v in C.used.values()):
-        out.append("Unreported event item counted as 0 (rule C7)")
+        out.append("None reported — counted as 0 (rule 5.7)")
     for v in C.used.values():
         if v.tag in ("AVG2",) or v.tag.startswith("AVG("):
             out.append(v.tag)

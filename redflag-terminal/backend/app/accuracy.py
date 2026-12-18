@@ -141,7 +141,7 @@ def check_payload(d, cf, years=None):
     from .inputs import INPUTS  # noqa: PLC0415
     rows, stats = [], {"flagYears": 0, "graded": 0, "grey": 0, "na": 0, "pending": 0, "correct": 0, "inputsChecked": 0,
                        "inputsAgree": 0, "inputsUnverifiable": 0, "colourChecked": 0, "colourAgree": 0,
-                       "forbidden": 0, "naNoCase": 0, "greyNoCode": 0}
+                       "forbidden": 0, "naNoCase": 0, "greyNoCode": 0, "tagOrderChecked": 0, "tagOrderAgree": 0}
     seen_inputs = {}
     for f in d["flags"]:
         for y in years:
@@ -197,6 +197,20 @@ def check_payload(d, cf, years=None):
                 if indep is None:
                     stats["inputsUnverifiable"] += 1
                     continue
+                # Choice of number (not just the maths): the tag used must be the FIRST tag in the input's order
+                # (Appendix B main tag first) that has a value for this period.
+                order = INPUTS[key].tags
+                if tag in order:
+                    stats["tagOrderChecked"] += 1
+                    earlier = []
+                    for t in order[:order.index(tag)]:
+                        alt = ttm_by_quarters(cf, t, end) if INPUTS[key].kind in flows else balance_at(cf, t, end)
+                        if alt is not None:
+                            earlier.append(t)
+                    if earlier:
+                        fail.append(f"{fig.get('input')} {end}: used {tag} although the earlier tag {earlier[0]} has a value")
+                    else:
+                        stats["tagOrderAgree"] += 1
                 stats["inputsChecked"] += 1
                 agree = abs(indep - val) <= max(0.01 * abs(indep), 0.5)
                 stats["inputsAgree"] += agree

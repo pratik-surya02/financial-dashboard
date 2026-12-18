@@ -71,3 +71,28 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_feedback_dec18():
+    """Supandhu's review (18 Dec): trend rule, D&A main tag, zero instead of Not applicable."""
+    from app.inputs import INPUTS
+    # 3) main tags first: D&A uses DepreciationDepletionAndAmortization before anything else; depreciation of PP&E uses Depreciation
+    assert INPUTS["da"].tags[0] == "DepreciationDepletionAndAmortization", INPUTS["da"].tags
+    assert INPUTS["dep"].tags[0] == "Depreciation"
+    assert INPUTS["intang"].tags[0] == "IntangibleAssetsNetExcludingGoodwill"
+    # 4) trend rule 6.3: Sloan Accruals Ratio, G ≤ +5%, R > +10% (band 5, trigger 0.5 × 5 = 2.5):
+    #    0% → 2% → 4% is Green every year but moving toward Red by 4 ≥ 2.5 → Year 3 Yellow "Moving toward Red"
+    class C5(FakeC):
+        def avg(self, name, y):
+            return self._get(name, y)
+    d = {"ni": {1: 100, 2: 102, 3: 104}, "cfo": {1: 100, 2: 100, 3: 100}, "ta": {0: 100, 1: 100, 2: 100, 3: 100}}
+    res = engine.evaluate(F["S1.1-07-2"], C5(d), [1, 2, 3], {})["years"][3]
+    assert res["status"] == "Y" and "Moving toward Red" in res.get("trend", ""), res
+    # a small drift (0% → 0.5% → 1%) stays Green: the move is under 0.5 × the Yellow band (rule 6.3 point 3)
+    d["ni"] = {1: 100, 2: 100.5, 3: 101}
+    assert engine.evaluate(F["S1.1-07-2"], C5(d), [1, 2, 3], {})["years"][3]["status"] == "G"
+    print("FEEDBACK 18 DEC TESTS PASS")
+
+
+if __name__ == "__main__":
+    test_feedback_dec18()
