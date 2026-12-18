@@ -11,7 +11,7 @@
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>RedFlag Terminal</span></div>
       <div class="search" role="search">${ICON_SEARCH}
         <label class="sr" for="q">Search ticker or company</label>
-        <input id="q" placeholder="Search a ticker or company, e.g. MSFT" autocomplete="off" spellcheck="false" value="${e(S.query || '')}">
+        <input id="q" placeholder="Ticker or company, e.g. MSFT" aria-label="Search a ticker or company" autocomplete="off" spellcheck="false" value="${e(S.query || '')}">
         <div class="suggest hidden" id="suggest" role="listbox"></div></div>
       <nav aria-label="Main">${nav.map(([k, l]) => `<button data-nav="${k}" ${S.view === k ? 'aria-current="page"' : ''} ${k === 'dashboard' && !S.data ? 'disabled' : ''}>${l}</button>`).join('')}</nav>
       <div class="who"><button id="whoBtn" aria-haspopup="true" aria-expanded="${!!S.menu}">${u.email ? `<span class="avatar">${e(f().initials(u.name))}</span><span class="sm">${e((u.name || '').split(' ')[0])}</span>` : '<span class="sm">Menu</span>'}</button>
@@ -61,13 +61,14 @@
       const s = d.scores[y], c = s.counts, tot = s.selected || 1, p = d.periods[y];
       const prev = i ? d.scores[d.years[i - 1]] : null;
       const delta = prev && prev.final != null && s.final != null ? Math.round(s.final) - Math.round(prev.final) : null;
-      return `<button class="yr" data-year="${y}" aria-pressed="${S.year === y}" aria-label="Year ${i + 1}, score ${s.final == null ? 'not scored' : Math.round(s.final)}">
+      return `<button class="yr" data-year="${y}" aria-pressed="${S.year === y}" aria-label="Year ${i + 1}, score ${s.held ? 'calculating' : s.final == null ? 'not scored' : Math.round(s.final)}">
         <div class="lbl"><b>Year ${i + 1}</b><span class="mute">TTM to ${F.date(p.end)}${p.fiscalYearEnd ? ' (fiscal year)' : ''}</span></div>
-        <div class="num"><strong style="color:${F.bandColor(s.band)}">${s.final == null ? '—' : Math.round(s.final)}</strong>
-          <span><span class="band" style="color:${s.label === 'Low coverage' ? 'var(--slate)' : F.bandColor(s.band)}">${e(s.label || 'Not scored')}</span>
+        <div class="num">${s.held ? `<strong class="calc" aria-label="Score not ready"><span class="spin" aria-hidden="true"></span></strong>
+          <span><span class="band" style="color:var(--slate)">Calculating</span><div class="delta">after all flags load</div>` : `<strong style="color:${F.bandColor(s.band)}">${s.final == null ? '—' : Math.round(s.final)}</strong>
+          <span><span class="band" style="color:${s.label === 'Low coverage' ? 'var(--slate)' : F.bandColor(s.band)}">${e(s.label || 'Not scored')}</span>`}
           ${delta != null ? `<div class="delta ${delta >= 0 ? 'up' : 'dn'}">${delta >= 0 ? '+' : '−'}${Math.abs(delta)} vs Year ${i}</div>` : ''}</span></div>
         <div class="mix" aria-hidden="true">${['G', 'Y', 'R', 'GREY'].map(k => c[k] ? `<span class="${k}" style="flex:${c[k]}"></span>` : '').join('')}</div>
-        <div class="cov">${s.graded} of ${s.selected} flags graded${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey${c.NA ? `, ${c.NA} not applicable` : ''}${c.PENDING ? `, ${c.PENDING} reading text` : ''}</div>
+        <div class="cov">${s.graded} of ${s.selected + (c.PENDING || 0)} flags graded${c.PENDING ? ' so far' : ''}${s.capApplied ? ', capped at ' + d.settings.criticalCap : ''}<br>${c.R} Red, ${c.Y} Yellow, ${c.G} Green, ${c.GREY} Grey${c.NA ? `, ${c.NA} not applicable` : ''}${c.PENDING ? `, ${c.PENDING} reading text` : ''}</div>
       </button>`;
     }).join('');
     const y3 = d.scores[d.years[d.years.length - 1]];

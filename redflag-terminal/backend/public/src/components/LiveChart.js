@@ -13,6 +13,8 @@
       const sc = document.createElement('script'); sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js'; sc.async = true;
       sc.text = JSON.stringify({ autosize: true, symbol: sym, range: '12M', timezone: 'America/New_York', theme: 'light', style: '3', locale: 'en',
         backgroundColor: 'rgba(255,255,255,1)', gridColor: 'rgba(19,35,58,0.06)', hide_side_toolbar: true, allow_symbol_change: false, save_image: false, calendar: false });
+      // if the chart provider is blocked (ad blocker, network), say so instead of leaving a blank box
+      sc.onerror = () => { el.innerHTML = `<div class="empty" style="height:auto;padding:28px 18px">The live chart could not load here. <a href="https://finance.yahoo.com/quote/${encodeURIComponent(d.ticker)}" target="_blank" rel="noopener">Open the chart on Yahoo Finance</a>.</div>`; el.style.height = 'auto'; };
       c.appendChild(sc); el.appendChild(c);
     }
   };

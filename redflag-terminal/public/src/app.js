@@ -22,7 +22,7 @@
     }
     const d = S.data;
     const nText = d.flags.filter(x => x.kind === 'text').length;
-    const banner = (d.registrantNote ? `<div class="banner warn" style="margin-bottom:14px"><span>${F.esc(d.registrantNote)}</span></div>` : '') + (d.phase === 'fast' && S.fullState !== 'failed' ? `<div class="banner info" style="margin-bottom:14px" role="status"><span><b>Provisional — reading the 10-K, 10-Q and 8-K text.</b> The figures below are final; ${d.flags.filter(x => x.results[S.year].status === 'PENDING').length} text and event flags fill in when reading finishes (up to 2 minutes the first time, seconds after that). The score updates then.</span></div>` : '')
+    const banner = (d.registrantNote ? `<div class="banner warn" style="margin-bottom:14px"><span>${F.esc(d.registrantNote)}</span></div>` : '') + (d.phase === 'fast' && S.fullState !== 'failed' ? `<div class="banner info" style="margin-bottom:14px" role="status"><span><b>Provisional — reading the 10-K, 10-Q and 8-K text.</b> The figures below are final; ${d.flags.filter(x => x.results[S.year].status === 'PENDING').length} text and event flags fill in when reading finishes (up to 2 minutes the first time, seconds after that). The health score is shown once they are in.</span></div>` : '')
       + (S.fullState === 'failed' ? `<div class="banner err" style="margin-bottom:14px"><span>Reading the filing text did not finish: ${F.esc(S.fullError || '')}. The calculated flags are complete.</span><button class="btn sm" id="retryFull">Try again</button></div>` : '')
       + ((d.textReader || '').startsWith('AI reader off') && nText && d.phase === 'full' ? `<div class="banner warn" style="margin-bottom:14px"><span>${nText} flag(s) on this screen are read from filing text. The AI reader is off on this server, so they stay Grey. Add GEMINI_API_KEY (free, from aistudio.google.com) in Vercel → Settings → Environment Variables, then redeploy.</span></div>` : '') + (S.error ? `<div class="banner err" style="margin-bottom:14px">${F.esc(S.error)}</div>` : '') +
       (d.overridden || d.forceSub ? `<div class="banner warn" style="margin-bottom:14px"><span>Your classification is active for ${F.esc(d.ticker)}, so this screen does not use the filing's revenue split.</span><button class="btn sm" id="resetTags">Reset to the filing split</button></div>` : '') +
@@ -82,7 +82,7 @@
     const seq = ++fullSeq; S.fullState = 'running'; S.fullError = null;
     API.analyzeFull(t, { ...opts, thresholds: S.prefs.thresholds }).then(d => {
       if (seq !== fullSeq || !S.data || S.data.ticker !== d.ticker) return;
-      S.data = d; S.fullState = 'done'; refreshWatch(d); render();
+      S.data = holdScores(d); S.fullState = 'done'; refreshWatch(S.data); render();
     }).catch(e => {
       if (seq !== fullSeq) return;
       S.fullState = 'failed'; S.fullError = e.message; render();
@@ -99,7 +99,7 @@
     const tick = setInterval(() => { step = Math.min(4, step + 1); ld.innerHTML = V.Loading(t, step); }, 3500);
     try {
       const d = await API.analyze(t, { ...saved, thresholds: S.prefs.thresholds });
-      S.data = d; S.error = null; S.draft = {}; S.view = 'dashboard';
+      S.data = holdScores(d); S.error = null; S.draft = {}; S.view = 'dashboard';
       if (!same) { S.tab = 'overview'; S.filters = V.DEFAULT_FILTERS(); S.openFlag = null; S.year = d.years[d.years.length - 1]; }
       else if (!d.years.includes(S.year)) S.year = d.years[d.years.length - 1];
       try { history.replaceState(null, '', '#' + d.ticker); } catch (e) {}
@@ -112,11 +112,25 @@
       S.error = e.message; if (!same) { S.data = null; S.view = 'home'; }
     } finally { clearInterval(tick); ld.remove(); busy = false; render(); }
   }
+  // The health score is given only once every flag is loaded (all text and event flags read). Until then each year
+  // shows its counts and "Calculating", never a provisional number.
+  function holdScores(d) {
+    const pending = d.phase === 'fast' || d.years.some(y => d.flags.some(x => (x.results[y] || {}).status === 'PENDING'));
+    d.scoreReady = !pending;
+    if (pending) {
+      for (const y of d.years) {
+        const s = d.scores[y];
+        d.scores[y] = { ...s, final: null, raw: null, band: null, label: 'Calculating', capApplied: false, lowConfidence: false, held: true };
+      }
+    }
+    return d;
+  }
   function wlEntry(d) {
     const y = d.years[d.years.length - 1], s = d.scores[y];
     return { ticker: d.ticker, name: d.name, score: s.final == null ? null : Math.round(s.final), label: s.label, band: s.band, period: d.periods[y].label, at: new Date().toISOString() };
   }
   function refreshWatch(d) {
+    if (!d.scoreReady) return;  // keep the last full score in the watchlist until this one is complete
     const i = (S.prefs.watchlist || []).findIndex(w => w.ticker === d.ticker);
     if (i >= 0) { S.prefs.watchlist[i] = wlEntry(d); savePrefs(); }
   }

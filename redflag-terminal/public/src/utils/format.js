@@ -51,5 +51,16 @@
   const ps = y => { const d = S().data; const p = d && d.periods && d.periods[y]; return p ? p.short : String(y); };
   const date = iso => { if (!iso) return '—'; const d = new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
   const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
-  window.RF_FMT = { esc, val, money, input, big, sig, WORD, GREY_REASON, SUBCOL, bandColor, publicName, pl, ps, yi, date, initials };
+  // The same flag (same name, same formula) can be selected under two sub-industries; when it gives the same colour and
+  // value it is one signal, shown once with both sources.
+  const dedupeSignals = (flags, y) => {
+    const m = new Map();
+    for (const x of flags) {
+      const r = x.results[y];
+      const k = x.name + '|' + r.status + '|' + (r.value == null ? '' : Number(r.value).toFixed(4));
+      if (m.has(k)) m.get(k).subs.push(x.sub); else m.set(k, { ...x, subs: [x.sub] });
+    }
+    return [...m.values()];
+  };
+  window.RF_FMT = { dedupeSignals, esc, val, money, input, big, sig, WORD, GREY_REASON, SUBCOL, bandColor, publicName, pl, ps, yi, date, initials };
 })();

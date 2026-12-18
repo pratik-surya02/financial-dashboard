@@ -5,12 +5,12 @@
 
   V.Overview = function (S) {
     const d = S.data, F = f(), e = F.esc, y = S.year;
-    const hits = d.flags.filter(x => ['R', 'Y'].includes(x.results[y].status))
+    const hits = F.dedupeSignals(d.flags.filter(x => ['R', 'Y'].includes(x.results[y].status)), y)
       .sort((a, b) => (a.results[y].status === 'R' ? 0 : 1) - (b.results[y].status === 'R' ? 0 : 1) || a.catOrder - b.catOrder);
     const sigs = hits.length ? `<div class="siglist">${hits.slice(0, 12).map(x => {
       const r = x.results[y];
       return `<button data-flag="${x.id}"><span>${F.sig(r.status)}</span><span class="nm">${e(F.publicName(x.name))}</span><span class="cell-val">${r.value != null ? F.val(r.value, r.unit) : ''}</span>
-        <span class="ds">${e(x.catDisplay)}, from ${e(x.sub)}. ${r.trend ? e(r.trend) : `${r.status === 'R' ? 'Red' : 'Yellow'} limit ${e(r.status === 'R' ? x.r : x.y)}.`}</span></button>`;
+        <span class="ds">${e(x.catDisplay)}, from ${e((x.subs || [x.sub]).join(' and '))}. ${r.trend ? e(r.trend) : `${r.status === 'R' ? 'Red' : 'Yellow'} limit ${e(r.status === 'R' ? x.r : x.y)}.`}</span></button>`;
     }).join('')}</div>${hits.length > 12 ? `<div class="sheet-b"><button class="btn sm" data-tab="flags" data-preset="RY">Show all ${hits.length} signals</button></div>` : ''}`
       : `<div class="empty">No flag crossed a Yellow or Red default threshold in ${e(F.pl(y))}.</div>`;
 
