@@ -200,6 +200,9 @@ def check_payload(d, cf, years=None):
                 # Choice of number (not just the maths): the tag used must be the FIRST tag in the input's order
                 # (Appendix B main tag first) that has a value for this period.
                 order = INPUTS[key].tags
+                from .inputs import CONTINUING  # noqa: PLC0415
+                if key in CONTINUING and tag in CONTINUING[key][0]:
+                    order = CONTINUING[key][0]  # rule 5.x (C5): continuing-operations basis for all years — its own tag order
                 if tag in order:
                     stats["tagOrderChecked"] += 1
                     earlier = []
