@@ -188,7 +188,7 @@ def xbrl_instance(cik: str, acc: str, primary_doc: str) -> bytes | None:
     return None
 
 
-def _instance_facts(xml_bytes, form, filed, accn):
+def _instance_facts(xml_bytes, form, filed, accn, extensions_only=False):
     """Every consolidated (no-dimension) us-gaap / dei fact in a filing's own XBRL instance, in companyfacts shape
     (Agent Pack, Agent 1 step 4: do not rely only on companyfacts)."""
     import xml.etree.ElementTree as ET  # noqa: PLC0415
@@ -223,7 +223,11 @@ def _instance_facts(xml_bytes, form, filed, accn):
     out = {}
     for el in root:
         uri = el.tag.split("}")[0] if "}" in el.tag else ""
-        ns = "us-gaap" if "us-gaap" in uri else ("dei" if "/dei/" in uri else ("ifrs-full" if "ifrs" in uri else None))
+        std = ("xbrl.org", "w3.org", "fasb.org/srt", "sec.gov/country", "sec.gov/exch", "sec.gov/currency", "xbrl.sec.gov/stpr")
+        ns = "us-gaap" if "us-gaap" in uri else ("dei" if "/dei/" in uri else ("ifrs-full" if "ifrs" in uri else
+              (None if (not uri or any(x in uri for x in std)) else "company")))
+        if extensions_only and ns != "company":
+            continue
         if not ns or el.get("contextRef") not in ctx or el.get("unitRef") not in units:
             continue
         try:
@@ -269,3 +273,36 @@ def add_recent_instances(facts, cik, sub, max_filings=3):
                     dest.setdefault(tag, {"units": {}})["units"].setdefault(unit, []).extend(ents)
         added.append(f"{r['form']} for {r['reportDate']} (filed {r['filingDate']})")
     return added
+
+
+def add_extension_facts(facts, cik, sub, ends=None, max_filings=6):
+    """Rule 5.1, last step: the company's own (extension) tags. SEC companyfacts carries only standard taxonomies, so the
+    10-K / 10-Q filings for the periods used are read for their consolidated extension facts (namespace 'company')."""
+    rec = (sub.get("filings") or {}).get("recent") or {}
+    rows = [{k: rec[k][i] for k in ("form", "reportDate", "filingDate", "accessionNumber", "primaryDocument") if k in rec}
+            for i in range(len(rec.get("form", [])))]
+    if ends is None:  # the periods the report uses: latest 10-Q/10-K, the last four 10-Ks, and the same quarter 1 and 2 years back
+        qk = sorted((r for r in rows if r.get("form") in ("10-K", "10-Q") and r.get("reportDate")), key=lambda r: r["reportDate"], reverse=True)
+        if not qk:
+            return 0
+        last = qk[0]["reportDate"]
+        ends = {last} | {r["reportDate"] for r in qk if r["form"] == "10-K"}
+        ends = sorted(ends, reverse=True)[:4] + [r["reportDate"] for r in qk if r["reportDate"][5:7] == last[5:7] and r["reportDate"] < last][:2]
+    want = set(ends)
+    picks = []
+    for r in sorted(rows, key=lambda r: r.get("filingDate") or "", reverse=True):
+        if r.get("form") in ("10-K", "10-Q", "10-K/A", "10-Q/A") and r.get("reportDate") in want and r["reportDate"] not in {p["reportDate"] for p in picks}:
+            picks.append(r)
+    n = 0
+    for r in picks[:max_filings]:
+        try:
+            inst = xbrl_instance(cik, r["accessionNumber"], r["primaryDocument"])
+            got = _instance_facts(inst, r["form"], r["filingDate"], r["accessionNumber"], extensions_only=True) if inst else {}
+        except Exception:
+            continue
+        for tag, node in (got.get("company") or {}).items():
+            dest = facts.setdefault("facts", {}).setdefault("company", {}).setdefault(tag, {"units": {}, "label": tag})
+            for unit, ents in node["units"].items():
+                dest["units"].setdefault(unit, []).extend(ents)
+        n += 1
+    return n

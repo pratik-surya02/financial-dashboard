@@ -467,7 +467,9 @@ INPUTS["rev"].tags[:] = ["RevenuesNetOfInterestExpense"] + [t for t in INPUTS["r
 
 # Rule C2: items every operating company has; a gap is a tag-chain problem, never 'not applicable'.
 # Core items the text reader must never fill (they are always tagged; a gap there is a tag-chain problem, rule C2)
-NEVER_FROM_TEXT = {"rev", "ta", "tl", "eq", "eqTotal", "ni", "cfo", "pretax", "ca", "cl", "cash"}
+# Rule 5.2: a core item with a value in another year but none in this one is read from the statement or note itself
+# (quote-checked) before the flag can go Grey, so no input is kept away from the text reader.
+NEVER_FROM_TEXT = set()
 CORE = {"rev", "ar", "ppe", "ta", "tl", "ltd", "eq", "eqTotal", "dil", "sharesOut", "ni", "cfo", "ca", "cl", "cash", "pretax", "tax", "ebit"}
 # Inputs that every 10-Q carries for companies that report them: never taken from an older 10-K (rule B11 guard).
 QUARTERLY = CORE | {"cogs", "gp", "sga", "rnd", "opex", "costs", "da", "capex", "sbc", "inv", "ap", "accrued", "goodwill", "intang", "sti",
@@ -552,6 +554,7 @@ class Resolver:
         self.facts = facts
         self.lines_total = revenue_lines_total  # $M, latest fiscal year only
         self._cache = {}
+        self.pref = {}  # rule 5.1: tags the current flag's own formula names, per input (set while that flag is evaluated)
         self._busy = set()  # inputs being resolved right now: a fallback can never call itself again (cogs ↔ gp)
         self._cycle = 0  # count of loop hits; a miss caused by a loop is never cached or counted as a zero part
         self.fy_ends = self._fiscal_year_ends()          # fiscal year-ends from 10-K annual values
@@ -813,10 +816,13 @@ class Resolver:
         return self._cache[ck]
 
     def tags_for(self, name):
+        """Rule 5.1: the tag named in the Flag Library row first, then the Appendix B tags in order."""
         spec = INPUTS[name]
-        if self.continuing_basis(name):
-            return CONTINUING[name][0]
-        return spec.tags
+        base = CONTINUING[name][0] if self.continuing_basis(name) else spec.tags
+        first = self.pref.get(name)
+        if first and not self.continuing_basis(name):
+            return list(first) + [t for t in base if t not in first]
+        return base
 
     def _scale(self, spec):
         return 1e6 if spec.unit in ("USD", "shares") else 1.0
@@ -840,7 +846,7 @@ class Resolver:
         return (q[0], "Latest quarter weighted average", q[1], q[1]) if q else None
 
     def get(self, name, year):
-        key = ("v", name, year)
+        key = ("v", name, year) + ((tuple(self.pref[name]),) if self.pref.get(name) else ())
         if key in self._cache:
             return self._cache[key]
         if key in self._busy:  # a fallback chain came back to an input it is already resolving
@@ -876,6 +882,28 @@ class Resolver:
                     break
             if res is None and name in self.extra:
                 res = self._extra_value(name, end)
+            if res is None and "company" in self.facts.get("facts", {}):
+                # Rule 5.1, last step: no standard tag has a value → the company's own (extension) tag whose name
+                # matches the line, read from the filing's XBRL. Labelled "Company tag".
+                lab0 = spec.label.lower().split("(")[0]
+                noncur = bool(re.search(r"non-?current", lab0))
+                cur = bool(re.search(r"\bcurrent\b", lab0)) and not noncur
+                words = [w for w in re.findall(r"[a-z]+", re.sub(r"non-?current|\bcurrent\b", " ", lab0)) if len(w) > 2 and w not in
+                         ("and", "the", "net", "total", "from", "for", "ttm", "incl", "excl", "other", "with", "its")]
+                if words and spec.unit in ("USD", "shares"):
+                    rx = "".join(f"(?=.*{w[:6]})" for w in words[:3])
+                    if noncur:  # 'non-current' = due after one year; a current-portion tag never qualifies
+                        rx += r"(?!.*(?<!non)current(?! assets))(?!.*within one year)"
+                    elif cur:
+                        rx += r"(?=.*(current|within one year))(?!.*noncurrent)"
+                    if re.search(r"\btotal\b|incl", spec.label.lower()):  # a total is never one part of it (rule 5.4)
+                        rx += r"(?=.*(total|including|incl))"
+                    try:
+                        out = self.company_line(year, name, rx, need_word=None, prefer=r"total|consolidated")
+                    except Exception:
+                        out = None
+                    if out:
+                        res = Value(out[0], "Company tag", False, [], "", "", end, "Company tag (rule 5.1): " + out[1][0])
             if res is None:  # rule B11 — reported 10-K figure for an input not carried in 10-Qs
                 res = self.annual_value(name, year)
             if res is None:  # rule C3 — fallback formula: parts first, residual last
@@ -938,6 +966,7 @@ class Resolver:
                 continue
             for c, node in concepts.items():
                 lab = (node.get("label") or c)
+                lab = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", lab)
                 if not re.search(label_re, lab, re.I) or (need_word and not re.search(need_word, lab + c, re.I)) or spec.unit not in node.get("units", {}):
                     continue
                 if re.search(r"fair value|interest|issuance|repayment|proceeds|payments|maturities", lab, re.I):

@@ -91,6 +91,30 @@ def test_feedback_dec18():
     # a small drift (0% → 0.5% → 1%) stays Green: the move is under 0.5 × the Yellow band (rule 6.3 point 3)
     d["ni"] = {1: 100, 2: 100.5, 3: 101}
     assert engine.evaluate(F["S1.1-07-2"], C5(d), [1, 2, 3], {})["years"][3]["status"] == "G"
+    # Rule 5.1: the tag the Flag Library row names wins over the Appendix B order, for that flag only
+    from tests.test_rules import fact
+    from app.inputs import Resolver
+    M = 1e6
+    us = {t: {"units": {"USD": [fact("2024-01-01", "2024-12-31", v * M, "10-K", "2025-02-10"), fact("2025-01-01", "2025-12-31", v * M, "10-K", "2026-02-10")]}}
+          for t, v in (("DepreciationDepletionAndAmortization", 120), ("DepreciationAndAmortization", 100), ("Revenues", 1000), ("NetIncomeLoss", 50), ("Assets", 900))}
+    R = Resolver({"facts": {"us-gaap": us}})
+    y = R.years[-1]
+    assert R.get("da", y).val == 120  # Appendix B / default order
+    R.pref = {"da": ["DepreciationAndAmortization"]}
+    assert R.get("da", y).val == 100 and R.get("da", y).tag == "DepreciationAndAmortization"
+    R.pref = {}
+    assert R.get("da", y).val == 120  # the preference does not leak into other flags
+    # Rule 5.1 last step: the company's own extension tag, matched by name; a current/non-current/total never swaps
+    us2 = {"Assets": {"units": {"USD": [fact(None, "2025-12-31", 9e10, "10-K", "2026-02-10")]}},
+           "Revenues": {"units": {"USD": [fact("2025-01-01", "2025-12-31", 6e10, "10-K", "2026-02-10")]}}}
+    comp = {n: {"units": {"USD": [{"end": "2025-12-31", "val": v, "form": "10-K", "filed": "2026-02-10"}]}, "label": n}
+            for n, v in (("LongTermDebtDueAfterOneYear", 27e9), ("LongTermDebtDueWithinOneYear", 5e9))}
+    R2 = Resolver({"facts": {"us-gaap": us2, "company": comp}})
+    y2 = R2.years[-1]
+    assert R2.get("ltdNon", y2).val == 27000 and R2.get("ltdCur", y2).val == 5000
+    assert R2.get("ltd", y2).val == 32000 and R2.get("ltd", y2).derived  # total = parts, not the non-current tag
+    named = [f for f in engine.FLAGS if engine.FLAG_TAGS.get(f["id"])]
+    assert len(named) > 600, len(named)
     print("FEEDBACK 18 DEC TESTS PASS")
 
 

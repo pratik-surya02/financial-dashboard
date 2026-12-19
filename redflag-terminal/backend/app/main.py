@@ -40,7 +40,7 @@ class AnalyzeRequest(BaseModel):
     deadline: int | None = None  # seconds the AI reader may use before returning what it has (diagnostics)
     thresholds: dict | None = None  # {flag id: {"g": "≥ 1.00", "y": "≥ 0.95", "r": "< 0.95"}} — rule D1 custom thresholds
 
-LOCK_VERSION = "v5d"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
+LOCK_VERSION = "v5e"  # bump when the locked mapping gains fields (v3: per-year revenue split + 10-K instance extras)
 
 
 class SignupRequest(BaseModel):
@@ -292,6 +292,11 @@ def _analyze(ticker: str, tag_overrides: dict, force_sub, thresholds=None, mode=
         instances_added = sec.add_recent_instances(facts, cik, sub)
     except Exception:
         instances_added = []
+    if mode == "full":
+        try:  # rule 5.1 last step: the company's own extension tags, read from the filings' XBRL
+            sec.add_extension_facts(facts, cik, sub)
+        except Exception:
+            pass
     anchor = sic_anchor(sub.get("sic"))
     # Rule 3.1a: a company that reports as an investment company (net asset value, net investment income, a Schedule of
     # Investments) is S6.6 Business Development Companies & Credit Funds, 100%.

@@ -199,7 +199,9 @@ def check_payload(d, cf, years=None):
                     continue
                 # Choice of number (not just the maths): the tag used must be the FIRST tag in the input's order
                 # (Appendix B main tag first) that has a value for this period.
-                order = INPUTS[key].tags
+                from .engine import FLAG_TAGS  # noqa: PLC0415
+                first = FLAG_TAGS.get(f["id"], {}).get(key, [])
+                order = first + [t for t in INPUTS[key].tags if t not in first]  # rule 5.1: the row's own tag first
                 from .inputs import CONTINUING  # noqa: PLC0415
                 if key in CONTINUING and tag in CONTINUING[key][0]:
                     order = CONTINUING[key][0]  # rule 5.x (C5): continuing-operations basis for all years — its own tag order

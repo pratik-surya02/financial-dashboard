@@ -396,7 +396,35 @@ def _notes(C):
 
 
 # ======================================================================================= evaluation ====
+def _flag_tags(flag):
+    """Rule 5.1: the XBRL tags a Flag Library formula names in brackets, per input that carries them."""
+    out = {}
+    for grp in re.findall(r"\[([A-Za-z0-9;,/\s]+)\]", flag.get("formula") or ""):
+        for t in re.split(r"[;,/]\s*", grp):
+            t = t.strip()
+            if re.match(r"^[A-Z][A-Za-z0-9]+$", t):
+                for k, sp in INPUTS.items():
+                    if t in sp.tags and t not in out.setdefault(k, []):
+                        out[k].append(t)
+    return {k: v for k, v in out.items() if v}
+
+
+FLAG_TAGS = {f["id"]: _flag_tags(f) for f in FLAGS}
+
+
 def evaluate(flag, C: Calc, years, text_results, custom=None):
+    r = getattr(C, "r", None)
+    if r is None or not hasattr(r, "pref"):
+        return _evaluate(flag, C, years, text_results, custom)
+    prev = r.pref
+    r.pref = FLAG_TAGS.get(flag["id"], {})
+    try:
+        return _evaluate(flag, C, years, text_results, custom)
+    finally:
+        r.pref = prev
+
+
+def _evaluate(flag, C: Calc, years, text_results, custom=None):
     spec: Spec = SPEC_OF.get(flag["id"])
     if custom:
         flag = {**flag, **{k: custom[k] for k in ("g", "y", "r") if custom.get(k)}}
